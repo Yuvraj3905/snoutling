@@ -919,8 +919,9 @@ static void soak(const char *name) {
     for (int i = 0; i < NSTATE; i++) if (K->wander[i] > 0 || K->tricks[i] > 0 || i == SLEEP || i == HELD || i == (int)K->dbl) if (!seen[i]) { fprintf(stderr, "%s never does '%s'\n", name, names[i]); exit(1); }
     refresh = 60; where = ledge_now; nareas = 0;
 }
-static void selftest(void) {
+static void selftest(const char *only) {
     char pets[32][64]; int n = list_pets(pets, 32); assert(n > 0);
+    if (only) snprintf(pets[0], sizeof pets[0], "%s", only), n = 1;
     for (int i = 0; i < n; i++) {
         const char *bad = load_named(pets[i]);
         if (bad) { fprintf(stderr, "%s: %s\n", pets[i], bad); exit(1); }
@@ -950,12 +951,12 @@ static void selftest(void) {
 }
 
 int main(int argc, char **argv) {
-    int size = 230, test = 0, drop_in = 0; const char *shot = 0, *doing = 0; float at = 2; snprintf(petname, sizeof petname, "rottweiler");
+    int size = 230, test = 0, named = 0, drop_in = 0; const char *shot = 0, *doing = 0; float at = 2; snprintf(petname, sizeof petname, "rottweiler");
     platform_args(&argc, argv);
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--size") && i + 1 < argc) size = clampf(atoi(argv[++i]), 80, 800);
         else if (!strcmp(argv[i], "--do") && i + 1 < argc) doing = argv[++i];
-        else if (!strcmp(argv[i], "--pet") && i + 1 < argc) snprintf(petname, sizeof petname, "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--pet") && i + 1 < argc) snprintf(petname, sizeof petname, "%s", argv[++i]), named = 1;
         else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
         else if (!strcmp(argv[i], "--at") && i + 1 < argc) at = atof(argv[++i]);
         else if (!strcmp(argv[i], "--join")) join = 1;
@@ -964,7 +965,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--selftest")) test = 1;
         else { printf("usage: rottie [--pet NAME] [--size PIXELS] [--do ACTIVITY] [--join] [--feed] [--drop] [--selftest] [--shot FILE.ppm --at SECONDS]\n"); return strcmp(argv[i], "--help") != 0; }
     }
-    if (test) { selftest(); return 0; }
+    if (test) { selftest(named ? petname : 0); return 0; }  // every pet, or the one named
     chatty = getenv("SNOUTLING_LOG") != 0;
     int start = doing ? state_named(doing) : IDLE;
     const char *bad = load_named(petname);

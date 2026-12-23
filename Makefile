@@ -16,13 +16,14 @@ assets:
 	for m in labrador-retriever maine-coon-cat arctic-wolf snow-leopard golden-retriever jaguar river-otter dachshund; do \
 	  curl -fL -o assets/$$m-rigged.glb https://grab3d.com/dl/$$m-rigged/$$m-rigged.glb || exit 1; done
 
+JOBS = $(shell nproc)
 check: all
-	./rottie --selftest
+	ls pets | sed 's/.pet$$//' | xargs -P $(JOBS) -n 1 ./rottie --selftest --pet
 
 # the same self-test, stopping at any memory error or undefined behavior
 check-memory:
 	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -o rottie-asan rottie.c $(LDLIBS)
-	./rottie-asan --selftest
+	ls pets | sed 's/.pet$$//' | xargs -P $(JOBS) -n 1 ./rottie-asan --selftest --pet
 
 # real pointer, private screen, every pet; needs xdotool, x11-utils, and Xvfb or Xephyr
 check-live: all
