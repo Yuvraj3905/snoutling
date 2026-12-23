@@ -1,8 +1,8 @@
 # Snoutling
 
-A realistic pet that lives on your Windows or Linux (X11) desktop: a Rottweiler, golden retriever, arctic wolf, snow leopard or Maine Coon cat. One native program, no browser or Electron.
+A realistic pet that lives on your Windows or Linux (X11) desktop: a Rottweiler, golden retriever, dachshund, arctic wolf, snow leopard, jaguar, river otter or Maine Coon cat. One native program, no browser or Electron.
 
-![Rottweiler, golden retriever, arctic wolf, snow leopard and Maine Coon](docs/pets.png)
+![Rottweiler, golden retriever, dachshund, arctic wolf, snow leopard, jaguar, river otter and Maine Coon](docs/pets.png)
 
 ## Linux
 
@@ -10,7 +10,7 @@ A realistic pet that lives on your Windows or Linux (X11) desktop: a Rottweiler,
     git clone https://github.com/Yuvraj3905/snoutling.git && cd snoutling
     make
     ./rottie                    # the Rottweiler
-    ./rottie --pet maine-coon   # or golden-retriever, arctic-wolf, snow-leopard; starting one pet replaces the other
+    ./rottie --pet maine-coon   # any name from the table under Pets; starting one pet replaces the other
 
 GNOME 46 users can add a paw to the top bar, see [Quick Settings toggle](#quick-settings-toggle-gnome-46).
 
@@ -28,8 +28,8 @@ or start it with Windows. Windows 11 may tuck the paw behind the **^** arrow; dr
 | You do | It does |
 |---|---|
 | Tap the head | Enjoys being petted |
-| Tap the body | A random trick. Dogs: jump, paw, bow, spin, shake, sit. Cat: jump, stretch, groom, sit, stand up and paw the air. Wolf: jump, bow, shake, sit, howl. Snow leopard: jump, stretch, sit, pounce |
-| Double-tap | Dogs: roll over for a belly rub. Cat: stands up and paws the air. Wolf: howls. Snow leopard: pounces |
+| Tap the body | A random trick. Dogs: jump, paw (not the dachshund), bow, spin, shake, sit. Cat: jump, stretch, groom, sit, stand up and paw the air. Wolf: jump, bow, shake, sit, howl. Snow leopard: jump, stretch, sit, pounce. Jaguar: jump, stretch, sit, roll over. Otter: jump, stretch, spin, sit, roll onto its back |
+| Double-tap | Dogs and jaguar: roll over for a belly rub. Otter: lies on its back with its paws on its chest. Cat: stands up and paws the air. Wolf: howls. Snow leopard: pounces |
 | Drag, then let go | Gets picked up, then falls or is thrown |
 | Right-click | Menu: follow cursor, stay, sleep, a trick, and quit (Linux) or hide (Windows) |
 
@@ -49,8 +49,11 @@ add its rigged model to `assets:` in the Makefile, then in `bake.py` write a tab
 |---|---|---|
 | Rottweiler | `rottweiler` | Model from mint.gg; skeleton motion from the [grab3d.com Labrador](https://grab3d.com/models/animals/labrador-retriever/) |
 | Golden retriever | `golden-retriever` | [grab3d.com](https://grab3d.com/models/animals/golden-retriever/) |
+| Dachshund | `dachshund` | [grab3d.com](https://grab3d.com/models/animals/dachshund/) |
 | Arctic wolf | `arctic-wolf` | [grab3d.com](https://grab3d.com/models/animals/arctic-wolf/) |
 | Snow leopard | `snow-leopard` | [grab3d.com](https://grab3d.com/models/animals/snow-leopard/) |
+| Jaguar | `jaguar` | [grab3d.com](https://grab3d.com/models/animals/jaguar/) |
+| River otter | `river-otter` | [grab3d.com](https://grab3d.com/models/animals/river-otter/) |
 | Maine Coon | `maine-coon` | [grab3d.com](https://grab3d.com/models/animals/maine-coon-cat/) |
 
 ## Quick Settings toggle (GNOME 46)

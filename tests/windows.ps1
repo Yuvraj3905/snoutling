@@ -30,7 +30,7 @@ function Start-Pet($a, $log) { $s = Start-Process $exe -ArgumentList $a -PassThr
 function Click($x, $y) { [void][U]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 300; [U]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 40; [U]::mouse_event(4,0,0,0,0) }
 
 $p = Start-Process $exe -ArgumentList '--selftest' -PassThru -Wait -RedirectStandardOutput "$out\selftest.txt"; Check ($p.ExitCode -eq 0) "self-test (exit $($p.ExitCode))"; if ($p.ExitCode) { Get-Content "$out\selftest.txt"; exit 1 }
-$pets = Get-ChildItem (Join-Path $Dir 'pets') -Filter *.pet | ForEach-Object BaseName; Check ($pets.Count -ge 5) "$($pets.Count) pets installed"
+$pets = Get-ChildItem (Join-Path $Dir 'pets') -Filter *.pet | ForEach-Object BaseName; Check ($pets.Count -ge 8) "$($pets.Count) pets installed"
 foreach ($pet in $pets) { $bad = foreach ($do in 'walk', 'sit', 'sleep', 'jump') { $p = Start-Process $exe -ArgumentList "--pet $pet --do $do --at 1 --shot `"$out\$pet-$do.ppm`"" -PassThru -Wait -RedirectStandardError "$out\shot.txt"; if ($p.ExitCode) { "$do exit $($p.ExitCode)" } }; Check (-not $bad) "render $pet $bad" }
 
 $n = foreach ($i in 1..60) { $c = [Diagnostics.Stopwatch]::StartNew(); [void][U]::DwmFlush(); $c.Elapsed.TotalMilliseconds }; "INFO  this machine's own refresh without any pet: median $(($n | Sort-Object)[30]) ms"

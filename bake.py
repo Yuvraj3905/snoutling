@@ -109,12 +109,59 @@ LEOPARD = dict(
                 lid_r=.17, lid_g=.15, lid_b=.13),
     wander=dict(walk=.34, run=.08, idle=.13, sit=.19, sniff=.05, bow=.06, lie=.11, cute=.04), tricks=dict(jump=1, bow=1, cute=1.5, sit=.8),
     postures=CAT["postures"] | dict(
-        sit=dict(legs(r=(0, .46, -72)), y=-.60, z=.18, pitch=-33, neck1=6, neck2=10, head=14),
+        sit=dict(legs(r=(0, .46, -72)), y=-.60, z=.18, pitch=-33, neck1=6, neck2=10, head=14, tail=42),
         lie=dict(legs((0, .34, -78), (0, .34, -76), .04), y=-.50, z=.02, pitch=-3, neck1=3, tail=-10),
         sleep=dict(legs((0, .34, -78), (0, .34, -76), .04), y=-.52, z=.02, pitch=0, chest=8, neck1=36, neck2=28, head=-40, nyaw=14, tail=-10, eye=1),
-        bow=dict(legs((0, .30, -70), df=.04), y=.02, z=-.10, pitch=19, chest=3, neck1=-16, neck2=-10, head=4, tail=10),
+        bow=dict(legs((0, .30, -70), df=.04), y=.02, z=-.10, pitch=19, chest=3, neck1=-16, neck2=-10, head=4, tail=65),
         sniff=dict(y=-.05, pitch=9, chest=6, neck1=30, neck2=28, head=-10),
         groom={}))  # lifting a paw that high tears the skin at the shoulder
+
+JAGUAR = dict(
+    traits=CAT["traits"] | dict(double_tap=STATES.index("belly"), walk_speed=1.1, run_speed=5.2, jump_speed=2.7, head_height=1.25, head_radius=.4, click_radius=1, breath_y=0, breath_z=.4,
+                eye1_x=.092, eye1_y=.342, eye2_x=-.092, eye2_y=.342, eye_rx=.031, eye_ry=.018, eye_z=.98,
+                lid_r=.32, lid_g=.13, lid_b=.02),
+    wander=dict(walk=.33, run=.05, idle=.14, sit=.18, sniff=.06, bow=.06, lie=.14, belly=.03), tricks=dict(jump=1, bow=1, belly=1, sit=.8),
+    postures=dict(
+        sit=dict(legs(r=(0, .50, -72)), y=-.62, z=.19, pitch=-33, neck1=6, neck2=10, head=14, tail=42),
+        lie=dict(legs((0, .38, -78), (0, .36, -76), .04), y=-.50, z=.02, pitch=-2, neck1=3),
+        sleep=dict(legs((0, .38, -78), (0, .36, -76), .04), y=-.52, z=.02, chest=4, neck1=26, neck2=22, head=-26, nyaw=14, eye=1),
+        bow=dict(legs((0, .32, -70), df=.04), y=.02, z=-.10, pitch=19, chest=2, neck1=-14, neck2=-10, head=4, tail=10),
+        sniff=dict(y=-.05, pitch=9, chest=6, neck1=26, neck2=22, head=-8),
+        crouch=dict(y=-.20, z=-.05, pitch=2, neck1=-2, tail=-10),
+        air=CAT["postures"]["air"], held=CAT["postures"]["held"],
+        belly=dict(legs((.30, .06, 60), (.26, .08, 30)), roll=158, sink=-.61, pitch=2, chest=4, neck1=24, neck2=16, head=-6)))
+
+OTTER = dict(
+    traits=CAT["traits"] | dict(double_tap=STATES.index("belly"), walk_speed=.85, run_speed=3.8, jump_speed=1.9, head_height=.95, head_radius=.34, click_radius=.8, breath_y=-.26, breath_z=.4,
+                eye1_x=.0975, eye1_y=.065, eye2_x=-.0975, eye2_y=.065, eye_rx=.021, eye_ry=.020, eye_z=.95,
+                lid_r=.035, lid_g=.016, lid_b=.008, sit_to_lie=.3, lie_to_sleep=.6),
+    wander=dict(walk=.36, run=.10, idle=.10, sit=.12, sniff=.12, bow=.04, lie=.08, belly=.05), tricks=dict(jump=1, bow=.7, belly=1.5, spin=.7, sit=.8),
+    postures=dict(
+        sit=dict(legs(r=(0, .20, -60)), y=-.34, z=.08, pitch=-24, neck1=8, neck2=6, head=6, tail=22),
+        lie=dict(legs((0, .20, -76), (0, .18, -64), .03), y=-.33, neck1=2, tail=2),
+        sleep=dict(legs((0, .20, -76), (0, .18, -64), .03), y=-.35, pitch=2, neck1=34, neck2=24, head=-26, nyaw=20, tail=2, eye=1),
+        bow=dict(legs((0, .16, -60), df=.03), z=-.05, pitch=14, neck1=-10, neck2=-8, tail=10),
+        sniff=dict(y=-.04, pitch=8, chest=4, neck1=20, neck2=16, head=-4),
+        crouch=dict(y=-.13, z=-.03, tail=4),
+        air=dict(legs((.10, .10, 25), (.03, -.10, 22)), pitch=-12, neck1=6, tail=-6),
+        held=dict(legs((.02, .03, 24), (0, .02, 18)), pitch=-14, neck1=6, tail=-16),
+        belly=dict(legs((.16, .02, 60), (.10, .04, 30)), roll=172, sink=-.93, pitch=10, chest=6, neck1=30, neck2=22, head=-6, tail=-14)))
+
+DACHSHUND = dict(
+    traits=DOG["traits"] | dict(walk_speed=.95, run_speed=3.8, jump_speed=1.5, head_height=1.0, head_radius=.36, click_radius=.8, breath_y=-.37, breath_z=.3,
+                eye1_x=.096, eye1_y=.118, eye2_x=-.086, eye2_y=.118, eye_rx=.022, eye_ry=.018, eye_z=.72, nose_z=9, nose_y=9,
+                lid_r=.19, lid_g=.045, lid_b=.006, plain=1, strand=.25, sheen=.8, max_mip=3),
+    wander=DOG["wander"], tricks=dict(jump=1, bow=1, spin=1, shake=1, sit=1),
+    postures=dict(
+        sit=dict(legs(r=(0, .20, -60)), y=-.27, z=.05, pitch=-18, neck1=6, neck2=6, head=6, tail=20),
+        lie=dict(legs((0, .20, 0), (0, .18, -60), .03), y=-.245, neck1=2, tail=4),
+        sleep=dict(legs((0, .20, 0), (0, .18, -60), .03), y=-.25, neck1=44, neck2=34, head=-48, tail=4, nyaw=14, eye=1),
+        bow=dict(legs((0, .18, 0), df=.03), y=.02, z=-.05, pitch=12, neck1=-8, neck2=-6, tail=35),
+        sniff=dict(y=-.03, pitch=5, chest=4, neck1=34, neck2=28, head=-14, tail=10),
+        crouch=dict(y=-.09, z=-.02, neck1=4, tail=15),
+        air=dict(legs((.09, .10, 25), (.03, -.08, 22)), pitch=-10, neck1=6, tail=30),
+        held=dict(legs((.02, .03, 24), (0, .02, 18)), pitch=-12, neck1=6, tail=-10),
+        belly=dict(legs((.12, .04, 50), (.10, .06, 30)), roll=158, sink=-1.06, pitch=12, chest=6, neck1=38, neck2=28, head=-14, tail=-40)))
 
 # ---------------------------------------------------------------- helpers
 def load(name):
@@ -276,10 +323,11 @@ def rottweiler():
 def limbs(front, rear):
     return [n.format(s) for part in (front, rear) for s in "LR" for n in part.split()]
 
-def rigged(name, pet, scale, src, out=None, place={}, fold={}, center=0, ruff=False, tail={}, clips={}):
+def rigged(name, pet, scale, src, out=None, place={}, fold={}, center=0, ruff=False, armpit=None, tail={}, clips={}):
     """src: source joint per bone, None where it has none. place: bone -> position in the source model, for bones without
     a joint or better put elsewhere. fold: joint -> bone, where the nearest listed parent joint is not the right one.
-    center: sideways shift. tail: degrees to raise the tail, per gait. clips: our clip -> (source clip, frames, slowdown,
+    center: sideways shift. armpit: (back, front) depth over which the shoulders take hold of the
+    skin, for a model whose forelegs would drag the belly along. tail: degrees to raise the tail, per gait. clips: our clip -> (source clip, frames, slowdown,
     ground: "body" lowest point rests on it, "level" also all four paws, "jump" may leave it)."""
     import meshoptimizer as mo, xatlas
     j, acc, tex = load(f"{name}-rigged.glb"); p = j["meshes"][0]["primitives"][0]; at = p["attributes"]
@@ -340,6 +388,10 @@ def rigged(name, pet, scale, src, out=None, place={}, fold={}, center=0, ruff=Fa
         s = ((V[:, 1] - .40) / .14).clip(0, 1); s = s * s * (3 - 2 * s) * ((V[:, 2] - .20) / .08).clip(0, 1)
         w[:, 3] += w[:, 2] * s; w[:, 2] *= 1 - s
 
+    if armpit:
+        s = ((V[:, 2] - armpit[0]) / (armpit[1] - armpit[0])).clip(0, 1); s = s * s * (3 - 2 * s)
+        for b in (11, 15): w[:, 2] += w[:, b] * (1 - s); w[:, b] *= s
+
     done = {c: gait(j, acc, src, J, c, scale, arm) for c in ("walk", "run")}
     for c, a in tail.items(): q = done[c][2]; q[:, 8] = (R.from_euler("x", a, degrees=True) * R.from_quat(q[:, 8])).as_quat()
     Vs = put(V)
@@ -367,7 +419,7 @@ RIGS = {
              *limbs("frontUpr.{0} frontLwr.{0} frontHorselink.{0} frontToe.{0}", REAR), "tail4"],
         clips=dict(cute=("howl", 120, 1, "level"))),
     "snow-leopard": dict(
-        pet=LEOPARD, scale=1.1, center=.19, fold=dict(spine_07=0),
+        pet=LEOPARD, scale=1.1, armpit=(.33, .52), center=.19, fold=dict(spine_07=0),
         src=["hips", "spine_06", "spine_03", "neck1", "neck2", "head", "head_04", "head_02", "tail_01", "tail1", "tail2",
              "clavicle.L", "frontLwr.L", "frontHorselink.L", "frontFoot.L", "clavicle.R", "frontUpr.R", "frontHorselink.R", "frontFoot.R", *limbs("", REAR), "tail4"],
         clips=dict(cute=("pounce", 60, 1.7, "jump"))),
@@ -375,6 +427,19 @@ RIGS = {
         pet=GOLDEN, scale=2.35, place={0: (0, .41, -.13)},
         src=["hips", "spine1", "spine_04", "chest", "neck1", "head", "ear.L_01", "ear.R_01", "tail2", "tail3", "tail4",
              *limbs(FRONT, "rearLeg.{0}_01 rearLwr.{0} rearHorselink.{0} rearFoot.{0}"), "tail_04"]),
+    "jaguar": dict(
+        pet=JAGUAR, scale=1.25,
+        src=["hips", "spine2", "spine_05", "neck_01", "neck_03", "neck2", None, None, "tail_01", "tail2", "tail4",
+             "frontUpr.L", "frontLwr.L", "frontHorselink.L", "frontFoot.L", "frontUpr.R", "frontLwr.R", "frontHorselink.R", "frontLeg.R_05",
+             *limbs("", "rearUpr.{0} rearLwr.{0} rearHorselink.{0} rearLeg.{0}_04"), "tail_06"]),
+    "river-otter": dict(
+        pet=OTTER, scale=2.0,
+        src=["spine_06", "spine_07", "spine2", "spine_03", "chest", "neck1", None, None, "tail2", "tail3", "tail4",
+             *limbs(FRONT, "rearLwr.{0} rearHorselink.{0} rearLeg.{0}_03 rearFoot.{0}"), "tail_05"]),
+    "dachshund": dict(
+        pet=DACHSHUND, scale=2.9, center=.005, place={0: (.01, .18, -.16), 5: (-.01, .31, .23)},
+        src=["hips", "spine_02", "spine_04", "neck_01", "neck_03", "head", "ear.L_01", "ear.R_01", "tail1", "tail2", "tail3",
+             *limbs("frontUpr.{0} frontLwr.{0} frontHorselink.{0} frontLeg.{0}_05", "rearLeg.{0}_01 rearLwr.{0} rearHorselink.{0} rearLeg.{0}_04"), "tail4"]),
 }
 PETS = {"rottweiler": rottweiler} | {r.get("out", k): (lambda k=k, r=r: rigged(k, **r)) for k, r in RIGS.items()}
 for name in sys.argv[1:] or PETS:

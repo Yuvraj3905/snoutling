@@ -667,7 +667,7 @@ static int save_shot(const char *path, float at) {
     FILE *o = fopen(path, "wb"); if (!o) { perror(path); return 1; }
     fprintf(o, "P6 %d %d 255\n", W, H);
     for (int y = H - 1; y >= 0; y--) for (int x = 0; x < W; x++) { unsigned char *q = px + (y * W + x) * 4, c[3]; for (int k = 0; k < 3; k++) c[k] = clampf(q[k] + (255 - q[3]) * .82f, 0, 255); fwrite(c, 1, 3, o); }
-    return fclose(o) != 0;
+    free(px); return fclose(o) != 0;
 }
 
 #ifdef _WIN32

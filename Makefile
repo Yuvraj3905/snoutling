@@ -13,7 +13,7 @@ pets: assets
 assets:
 	mkdir -p assets
 	curl -fL -o assets/rottweiler-dog.glb https://mint.gg/free-3d-models/download/rottweiler-dog.glb
-	for m in labrador-retriever maine-coon-cat arctic-wolf snow-leopard golden-retriever; do \
+	for m in labrador-retriever maine-coon-cat arctic-wolf snow-leopard golden-retriever jaguar river-otter dachshund; do \
 	  curl -fL -o assets/$$m-rigged.glb https://grab3d.com/dl/$$m-rigged/$$m-rigged.glb || exit 1; done
 
 check: all
