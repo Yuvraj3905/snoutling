@@ -43,6 +43,8 @@ $s = Start-Pet '--pet rottweiler --size 80 --do walk' 'small'; Start-Sleep 5
 $b = Start-Pet '--pet rottweiler --do sit' 'sit'; Start-Sleep 2
 Check ($a.HasExited -and -not $b.HasExited) 'new copy replaces the old one'
 $r = Box; $w = $r.R - $r.L; $h = $r.B - $r.T; $x = $r.L + [int]($w * .5); $y = $r.T + [int]($h * .6)
+[void][U]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 400; [U]::mouse_event(8,0,0,0,0); [U]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; Snap 'pet-menu'
+[System.Windows.Forms.SendKeys]::SendWait('{DOWN}{DOWN}{ENTER}'); Start-Sleep -Milliseconds 500  # Stay here
 [void][U]::SetCursorPos($r.L + 4, $r.T + 4); Start-Sleep -Milliseconds 400; $q = New-Object U+POINT; $q.X = $r.L + 4; $q.Y = $r.T + 4
 Check ([U]::WindowFromPoint($q) -ne (Pet)) 'empty corner lets clicks through'
 [void][U]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 400; $q.X = $x; $q.Y = $y

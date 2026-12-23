@@ -393,14 +393,15 @@ static int pick(const float *w, int avoid) {
     float r = frand(0, sum); for (int i = 0; i < NSTATE; i++) if (i != avoid && w[i] > 0 && (r -= w[i]) <= 0) return i;
     return IDLE;
 }
+static int left_behind(void) { return d.follow && fabsf(curx - d.x) > 1.6f * S; }
 static void think(void) {  // choose what to do next
     float lo, hi; bounds(&lo, &hi);
-    if (d.follow && fabsf(curx - d.x) > 1.6f * S) { go_to(clampf(curx, lo, hi), fabsf(curx - d.x) > 5 * S ? RUN : WALK); return; }
+    if (left_behind()) { go_to(clampf(curx, lo, hi), fabsf(curx - d.x) > 5 * S ? RUN : WALK); return; }
     if (d.st == SLEEP) { act(BOW); return; }  // stretch after a nap
     if (d.st == LIE && frand(0, 1) < K->lie_sleep) { act(SLEEP); return; }
     if (d.st == SIT && frand(0, 1) < K->sit_lie) { act(LIE); return; }
     int n = pick(K->wander, d.st == GROOM || d.st == CUTE ? d.st : -1);
-    if (d.stay && (n == WALK || n == RUN)) n = IDLE;
+    if ((d.stay || d.follow) && (n == WALK || n == RUN)) n = IDLE;
     if (n == WALK) go_to(clampf(d.x + (frand(0, 1) < .5f ? -1 : 1) * frand(2.5f, 9) * S, lo, hi), WALK);
     else if (n == RUN) go_to(frand(lo, hi), RUN);
     else act(n);
@@ -424,7 +425,7 @@ static Frame update(float dt) {
     d.t += dt; d.clock += dt; d.attention -= dt;
     float ground = floor_at(d.x), c = d.clock, wagto = .12f, w = 7, holdlook = 1;
     Post g; const float *base = STAND; int moving = 0;
-    if (d.st != HELD && d.t > d.dur) think();
+    if (d.st != HELD && (d.t > d.dur || (left_behind() && d.t > .4f && (d.st == IDLE || d.st == SIT || d.st == LIE)))) think();
 
     switch (d.st) {
     case IDLE: d.tyaw = d.dir * 48; break;
@@ -448,6 +449,7 @@ static Frame update(float dt) {
     // travel: whole pixels per refresh, so motion is perfectly even
     d.step = 0;
     if ((d.st == WALK || d.st == RUN) && fabsf(d.yaw - d.tyaw) < 35) {
+        if (d.follow) { float lo, hi; bounds(&lo, &hi); d.tx = clampf(curx, lo, hi); }
         d.dir = d.tx > d.x ? 1 : -1;  // a throw may have carried it past the target
         float left = fabsf(d.tx - d.x), cruise = d.st == RUN ? K->runv : K->walkv;
         float v = cruise * smooth(0, d.st == RUN ? .5f : .3f, d.t) * clampf(left / (S * (d.st == RUN ? 1.6f : .35f)), .3f, 1);
@@ -712,7 +714,7 @@ static void soak(const char *name) {
             if (e == 12) go(HELD, 1e9f), d.vx = d.vy = 0;
             if (e == 13) { moved = 1; nareas = 3 - nareas; bounds(&lo, &hi); d.x = clampf(d.x, lo, hi); d.tx = clampf(d.tx, lo, hi); }  // a screen comes or goes
             if (d.st == HELD) { carry(d.x + frand(-30, 30), d.y - frand(-6, 9), dt); if (e > 5900) { go(IDLE, 2); d.vx = frand(-8, 8) * S; d.vy = frand(-6, 6) * S; } }
-            curx = d.x + frand(-900, 900);
+            if (e < 60) curx = frand(-100, 3400);
         }
         float y0 = d.y; int held = d.st == HELD;
         Frame f = update(dt); seen[d.st]++; bounds(&lo, &hi);
@@ -722,6 +724,12 @@ static void soak(const char *name) {
         KEEP(held || moved || fabsf(d.y - y0) <= 2500 * dt + 2);  // hops and falls, never teleports
         if (i == 3600 * 60) KEEP(seen[SLEEP] > 0);  // naps without being told to
         KEEP(f.blink >= 0 && f.blink <= 1 && f.shadow >= 0 && f.shadow <= 1);
+    }
+    d.follow = 1; d.stay = 0; nareas = 2;  // it must come when following, from anywhere to anywhere
+    for (int k = 0; k < 20; k++) {
+        curx = k & 1 ? frand(200, 900) : frand(2400, 3100); go(IDLE, 5); int i = 0;
+        while (i < 60 * 40 && fabsf(curx - d.x) > 1.6f * S) update(1 / 60.f), i++;
+        if (i == 60 * 40) { fprintf(stderr, "%s does not follow: x %.0f cursor %d, %s\n", name, d.x, curx, names[d.st]); exit(1); }
     }
     for (int i = 0; i < NSTATE; i++) if (K->wander[i] > 0 || K->tricks[i] > 0 || i == SLEEP || i == HELD || i == (int)K->dbl) if (!seen[i]) { fprintf(stderr, "%s never does '%s'\n", name, names[i]); exit(1); }
     refresh = 60;
