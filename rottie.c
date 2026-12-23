@@ -362,7 +362,8 @@ static struct {
 static float refresh = 60;
 static int curx, cury;
 
-static void go(int st, float dur) { d.st = st; d.t = 0; d.dur = dur; d.landed = 0; }
+static int chatty;  // SNOUTLING_LOG is set: tell the tests what happens
+static void go(int st, float dur) { if (chatty) fprintf(stderr, "state %s\n", names[st]); d.st = st; d.t = 0; d.dur = dur; d.landed = 0; }
 static void go_to(float x, int st) { d.tx = x; d.dir = x > d.x ? 1 : -1; go(st, 30); }
 
 typedef struct { int x, y, w, h; } Rect;
@@ -633,6 +634,7 @@ static void tick(void) {  // advance to now and draw
         d.vx += ((nx - d.x) / dt - d.vx) * k; d.vy += ((ny - d.y) / dt - d.vy) * k; d.x = nx; d.y = ny;
     }
     Frame f = update(dt); draw(&f);
+    if (chatty && ui.frame % 15 == 0) { int x, y; window_pos(&x, &y); V3 h = project(wpos[HEAD]); fprintf(stderr, "head %d %d\n", x + (int)h.x, y + (int)h.y); }
 }
 // 1: every refresh while anything big moves, 2: every other when settled, 3: a slow tick when asleep
 static int pace(void) { return d.st == SLEEP && d.t > 3 ? 3 : (d.st == IDLE || d.st == SIT || d.st == LIE) && calm() && d.t > 1.5f && d.attention < 0 ? 2 : 1; }
@@ -689,12 +691,43 @@ static void test_bad(const unsigned char *good, size_t n, size_t keep, int at, i
     if (!got || !strstr(got, want)) { fprintf(stderr, "bad file: expected \"%s\", got \"%s\"\n", want, got ? got : "accepted"); exit(1); }
     free(b);
 }
+// Two simulated hours per pet on two uneven screens, with random handling. Nothing may break, get stuck or leave the screens.
+static void soak(const char *name) {
+    static const Rect two[] = {{0, 0, 1920, 1080}, {1920, 200, 1366, 768}}; int seen[NSTATE] = {0}; float lo, hi;
+    S = 230 / 1.733f; W = 3 * S; H = 3.05f * S; srand(7); memset(&d, 0, sizeof d); memcpy(areas, two, sizeof two); nareas = 2;
+    d.dir = 1; d.x = 960; d.y = floor_at(d.x); go(IDLE, 1);
+#define KEEP(cond) if (!(cond)) { fprintf(stderr, "%s: step %d, %s: broken: %s (x %.1f y %.1f t %.2f of %.2f)\n", name, i, names[d.st], #cond, d.x, d.y, d.t, d.dur); exit(1); }
+    for (int i = 0; i < 2 * 3600 * 60; i++) {
+        float dt = i % 5000 == 0 ? .1f : 1.f / refresh; int e = rand() % 6000, moved = 0;  // now and then a late frame
+        if (i % 100000 == 0) refresh = (float[]){60, 144, 30, 75, 240}[i / 100000 % 5];
+        if (i >= 3600 * 60) {  // left alone in the first hour, bothered in the second
+            if (e < 8) tapped(e & 1);
+            if (e == 8) act((int)K->dbl);
+            if (e == 9 || e == 10) menu_pick(e - 9);
+            if (e == 11) menu_pick(2);
+            if (e == 12) go(HELD, 1e9f), d.vx = d.vy = 0;
+            if (e == 13) { moved = 1; nareas = 3 - nareas; bounds(&lo, &hi); d.x = clampf(d.x, lo, hi); d.tx = clampf(d.tx, lo, hi); }  // a screen comes or goes
+            if (d.st == HELD) { d.x += frand(-9, 9); d.y = fminf(d.y - frand(-6, 9), floor_at(d.x)); if (e > 5900) { go(IDLE, 2); d.vx = frand(-8, 8) * S; d.vy = frand(-6, 6) * S; } }
+            curx = d.x + frand(-900, 900);
+        }
+        float y0 = d.y; int held = d.st == HELD;
+        Frame f = update(dt); seen[d.st]++; bounds(&lo, &hi);
+        KEEP(isfinite(d.x + d.y + d.vx + d.vy + f.yaw + f.height + f.roll + f.sink + f.breath + f.blink + f.shadow));
+        for (int b = 0; b < NB; b++) { const float *q = &f.pose.q[b].x; float n = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]; KEEP(fabsf(n - 1) < .02f); }
+        KEEP(d.st == HELD || (d.x >= lo - 1 && d.x <= hi + 1)); KEEP(d.y <= floor_at(d.x) + 1 || d.vy < 0); KEEP(d.t <= d.dur + .2f);
+        KEEP(held || moved || fabsf(d.y - y0) <= 2500 * dt + 2);  // hops and falls, never teleports
+        if (i == 3600 * 60) KEEP(seen[SLEEP] > 0);  // naps without being told to
+        KEEP(f.blink >= 0 && f.blink <= 1 && f.shadow >= 0 && f.shadow <= 1);
+    }
+    for (int i = 0; i < NSTATE; i++) if (K->wander[i] > 0 || K->tricks[i] > 0 || i == SLEEP || i == HELD || i == (int)K->dbl) if (!seen[i]) { fprintf(stderr, "%s never does '%s'\n", name, names[i]); exit(1); }
+    refresh = 60;
+}
 static void selftest(void) {
     char pets[32][64]; int n = list_pets(pets, 32); assert(n > 0);
     for (int i = 0; i < n; i++) {
         const char *bad = load_named(pets[i]);
         if (bad) { fprintf(stderr, "%s: %s\n", pets[i], bad); exit(1); }
-        test_pet(pets[i]); printf("%s ok\n", pets[i]);
+        test_pet(pets[i]); soak(pets[i]); printf("%s ok\n", pets[i]);
     }
     size_t z = H0->size; const Header *before = H0; const unsigned char *g = (const unsigned char *)H0;
     assert(load_named("nonexistent") && load_named("../pets/rottweiler") && load_pet("."));
@@ -706,6 +739,14 @@ static void selftest(void) {
     test_bad(g, z, z, dbl, five_hundred, "damaged"); test_bad(g, z, z, dbl, nan_, "damaged"); test_bad(g, z, z, sizeof(Header), nan_, "damaged");
     test_bad(g, z, z, clip + 4, tiny, "damaged"); test_bad(g, z, z, clip + 4, nan_, "damaged"); test_bad(g, z, z, clip + 8, huge, "damaged"); test_bad(g, z, z, clip + 12, nan_, "damaged");
     assert(H0 == before);  // a bad file leaves the current pet in place
+    unsigned char *b = malloc(z), *same = malloc(z); memcpy(same, g, z); memcpy(b, g, z); srand(3);
+    for (int i = 0, end = sizeof(Header) + sizeof(Traits) + 4096; i < 150; i++) {  // random damage: refused, or harmless
+        int at = (i & 1 ? rand() % end : (int)((double)rand() / RAND_MAX * (z - 4))); memcpy(b + at, &(unsigned){rand() * 2u + (i & 1)}, 4);
+        if (!parse_pet(b, z)) for (int k = 0; k < 120; k++) { if (k == 60) go(k & 1 ? SIT : (int)K->dbl, 9); update(1 / 60.f); }
+        memcpy(b + at, same + at, 4);
+    }
+    assert(!parse_pet(same, z));
+    free(b);  // 'same' is the loaded pet now
     float v = 0, x = 0; for (int i = 0; i < 600; i++) x = spring(x, &v, 1, 7, 1 / 60.f);
     assert(fabsf(x - 1) < 1e-3f);
     puts("ok");
@@ -724,6 +765,7 @@ int main(int argc, char **argv) {
         else { printf("usage: rottie [--pet NAME] [--size PIXELS] [--do ACTIVITY] [--selftest] [--shot FILE.ppm --at SECONDS]\n"); return strcmp(argv[i], "--help") != 0; }
     }
     if (test) { selftest(); return 0; }
+    chatty = getenv("SNOUTLING_LOG") != 0;
     int start = doing ? state_named(doing) : IDLE;
     const char *bad = load_named(petname);
     if (bad) { char m[200]; snprintf(m, sizeof m, "pet '%.60s': %s", petname, bad); complain(m); return 1; }

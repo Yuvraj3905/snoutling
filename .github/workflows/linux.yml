@@ -1,0 +1,25 @@
+name: Linux
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  self-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq build-essential pkg-config libx11-dev libxext-dev libxrandr-dev libxft-dev libegl-dev libgles-dev
+      - run: make CC="gcc -Werror" && make check
+      - name: Self-test with memory checks
+        run: make check-memory
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq build-essential pkg-config libx11-dev libxext-dev libxrandr-dev libxft-dev libegl-dev libgles-dev libegl1 libgl1-mesa-dri xvfb xdotool x11-utils fonts-dejavu-core
+      - run: make
+      - name: Every pet with a real pointer
+        run: python3 tests/linux.py

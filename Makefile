@@ -19,6 +19,15 @@ assets:
 check: all
 	./rottie --selftest
 
+# the same self-test, stopping at any memory error or undefined behavior
+check-memory:
+	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -o rottie-asan rottie.c $(LDLIBS)
+	./rottie-asan --selftest
+
+# real pointer, private screen, every pet; needs xdotool, x11-utils, and Xvfb or Xephyr
+check-live: all
+	python3 tests/linux.py
+
 # Windows build. Default: MinGW on Windows. From Linux: make windows WINCC='uv run --with ziglang python -m ziglang cc -target x86_64-windows-gnu' WINDRES='uv run --with ziglang python -m ziglang rc win.rc win.res'
 WINCC = gcc
 WINDRES = windres win.rc -O coff -o win.res
@@ -34,4 +43,4 @@ install: all
 	install -Dm644 -t $(EXT)/pets pets/*.pet
 	install -Dm644 -t $(EXT) extension/metadata.json extension/extension.js extension/paw-symbolic.svg
 
-.PHONY: all check install pets windows
+.PHONY: all check check-memory check-live install pets windows

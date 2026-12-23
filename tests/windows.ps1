@@ -30,10 +30,11 @@ function Start-Pet($a, $log) { $s = Start-Process $exe -ArgumentList $a -PassThr
 function Click($x, $y) { [void][U]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 300; [U]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 40; [U]::mouse_event(4,0,0,0,0) }
 
 $p = Start-Process $exe -ArgumentList '--selftest' -PassThru -Wait -RedirectStandardOutput "$out\selftest.txt"; Check ($p.ExitCode -eq 0) "self-test (exit $($p.ExitCode))"; if ($p.ExitCode) { Get-Content "$out\selftest.txt"; exit 1 }
-foreach ($pet in 'rottweiler', 'maine-coon') { $p = Start-Process $exe -ArgumentList "--pet $pet --do sit --at 3 --shot `"$out\$pet.ppm`"" -PassThru -Wait -RedirectStandardError "$out\shot.txt"; Check ($p.ExitCode -eq 0) "render $pet" }
+$pets = Get-ChildItem (Join-Path $Dir 'pets') -Filter *.pet | ForEach-Object BaseName; Check ($pets.Count -ge 5) "$($pets.Count) pets installed"
+foreach ($pet in $pets) { $bad = foreach ($do in 'walk', 'sit', 'sleep', 'jump') { $p = Start-Process $exe -ArgumentList "--pet $pet --do $do --at 1 --shot `"$out\$pet-$do.ppm`"" -PassThru -Wait -RedirectStandardError "$out\shot.txt"; if ($p.ExitCode) { "$do exit $($p.ExitCode)" } }; Check (-not $bad) "render $pet $bad" }
 
 $n = foreach ($i in 1..60) { $c = [Diagnostics.Stopwatch]::StartNew(); [void][U]::DwmFlush(); $c.Elapsed.TotalMilliseconds }; "INFO  this machine's own refresh without any pet: median $(($n | Sort-Object)[30]) ms"
-$env:SNOUTLING_STATS = '1'
+$env:SNOUTLING_LOG = '1'
 $a = Start-Pet '--pet maine-coon --do walk' 'walk'; Start-Sleep 3; $b1 = Box; Snap 'walk'; Start-Sleep 1; $b2 = Box
 Check ((Pet) -ne 0 -and [U]::IsWindowVisible((Pet))) 'window shows'
 Check ($b1.L -ne $b2.L) "walks ($($b1.L) -> $($b2.L))"
@@ -65,4 +66,6 @@ foreach ($l in 'small', 'walk', 'sit') { foreach ($c in 1, 2) {
   $n = @(Get-Content "$out\$l.txt" | Where-Object { $_ -match '^\S+ [\d.]+ [\d.]+ ' } | ForEach-Object { [double]($_.Split(' ')[$c]) } | Sort-Object)
   if ($n.Count) { "INFO  $l $(('', 'drawing', 'whole frame')[$c]): median $($n[[int]($n.Count/2)]) ms of $($n.Count) frames" }
 } }
+$did = Get-Content "$out\sit.txt" | Where-Object { $_ -like 'state *' } | ForEach-Object { $_.Substring(6) }; "INFO  the pet did: $did"
+Check ($did -contains 'held') 'drag was felt as being picked up'; Check ($did.Count -ge 4) 'tap started something'
 if ($script:failed) { exit 1 }

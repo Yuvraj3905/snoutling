@@ -1,7 +1,6 @@
 name: Windows
 on:
   push:
-    branches: [main, windows]
   workflow_dispatch:
 permissions:
   contents: read
