@@ -67,8 +67,11 @@ class Live:
         s.until(lambda: s.states()[-1] in ("idle", "sit", "lie"), 8); s.menu(1); s.check(s.until(lambda: s.states()[-1] == "sit", 3), "menu: stay here"); time.sleep(1); xy = s.spot(); n = len(s.states())
         s.mouse("mousemove", *xy, "click", "--repeat", 2, "--delay", 90, 1); time.sleep(.8); dbl = (s.states()[n:] or ["nothing"])[0]
         s.check(dbl in ("belly", "cute", "bow", "jump"), f"double tap: {dbl}")
-        s.until(lambda: s.states()[-1] in ("idle", "sit", "lie"), 9); floor = s.box()[1]; xy = s.spot()
-        s.mouse("mousemove", *xy, "mousedown", 1); [s.mouse("mousemove", xy[0] + 8 * k, xy[1] - 25 * k) for k in range(1, 11)]; time.sleep(.3); up = s.box()[1]
+        for _ in range(3):  # it may still be getting up, so grab again after a miss
+            s.until(lambda: s.states()[-1] in ("idle", "sit", "lie"), 9); time.sleep(.6); floor = s.box()[1]; xy = s.spot(); s.mouse("mousemove", *xy, "mousedown", 1, "mousemove", xy[0] + 12, xy[1] - 12)
+            if s.until(lambda: s.states()[-1] == "held", 1): break
+            s.mouse("mouseup", 1)
+        [s.mouse("mousemove", xy[0] + 8 * k, xy[1] - 25 * k) for k in range(1, 11)]; time.sleep(.3); up = s.box()[1]
         s.check(s.states()[-1] == "held" and up < floor - 150, f"drag lifts it ({floor} -> {up})")
         s.mouse("mouseup", 1); s.check(s.until(lambda: abs(s.box()[1] - floor) <= 1, 5), "falls back to the floor")
         time.sleep(1); s.check(s.rightclick(), "right click opens the menu")
