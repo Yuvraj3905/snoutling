@@ -35,10 +35,12 @@ static int list_pets(char out[][64], int max) {
     return n;
 }
 static void platform_args(int *argc, char **argv) { (void)argc; (void)argv; }
-static float screen_scale(void) { return 1; }
 static void complain(const char *what) { fprintf(stderr, "rottie: %s\n", what); }
 
 static Display *X; static Window root, win; static Atom a_active, a_state, a_full, a_wa, a_hidden, a_list, a_desk, a_curdesk, a_type, a_deskwin, a_dock, a_frame, a_gtkframe, a_mate, a_leave, a_pet[32]; static int npets;
+static float screen_scale(void) {  // desktops put their scale setting in Xft.dpi; 96 is 100%
+    const char *v = X || (X = XOpenDisplay(0)) ? XGetDefault(X, "Xft", "dpi") : 0; float k = v ? atof(v) / 96 : 1; return k >= .5f && k <= 4 ? k : 1;
+}
 static int xerr(Display *x, XErrorEvent *e) { (void)x; (void)e; return 0; }  // windows we inspect may vanish at any time
 
 static unsigned char *prop(Window w, Atom a, Atom type, unsigned long *n) {  // a list of longs, or 0
@@ -139,7 +141,7 @@ static void shape_input(void) {  // only the pet itself catches clicks; everythi
     XShapeCombineRectangles(X, win, ShapeInput, 0, 0, r, NCAP, ShapeSet, Unsorted);
 }
 static int menu(int x, int y) {  // tiny modal popup; returns the chosen row or -1
-    int n = NMENU, rh = 30, mw = 170, mh = n * rh + 8, sel = -1, done = 0, away = 0, quiet = 0, sc = DefaultScreen(X); Rect a = area_at(x);
+    float k = screen_scale(); int n = NMENU, rh = 30 * k, mw = 170 * k, mh = n * rh + 8, sel = -1, done = 0, away = 0, been_in = 0, quiet = 0, sc = DefaultScreen(X); Rect a = area_at(x);
     x = clampf(x, a.x, a.x + a.w - mw); y = clampf(y - mh, a.y, a.y + a.h - mh);
     XSetWindowAttributes at = {.override_redirect = 1, .background_pixel = 0x26262a, .event_mask = ExposureMask};
     Window m = XCreateWindow(X, root, x, y, mw, mh, 0, CopyFromParent, InputOutput, CopyFromParent, CWOverrideRedirect | CWBackPixel | CWEventMask, &at);
@@ -151,13 +153,13 @@ static int menu(int x, int y) {  // tiny modal popup; returns the chosen row or 
     for (int dirty = 1; !done;) {
         if (dirty) for (int i = 0; i < n; i++) {
             XSetForeground(X, gc, i == sel ? 0x8a4b22 : 0x26262a); XFillRectangle(X, m, gc, 4, 4 + i * rh, mw - 8, rh);
-            if (f) XftDrawStringUtf8(dr, &fg, f, 14, 4 + i * rh + 20, (const FcChar8 *)menu_item(i), strlen(menu_item(i)));
+            if (f) XftDrawStringUtf8(dr, &fg, f, 14 * k, 4 + i * rh + 20 * k, (const FcChar8 *)menu_item(i), strlen(menu_item(i)));
         }
         dirty = 0; XEvent e;
         if (!XPending(X)) {  // on Wayland a click outside is not seen, so it also closes when the pointer stays away
             struct pollfd pf = {ConnectionNumber(X), POLLIN, 0}; int got = poll(&pf, 1, 100); read_feed();
-            int out = feed && (fed_x < x || fed_y < y || fed_x >= x + mw || fed_y >= y + mh); away = out ? away + 1 : 0; quiet = got ? 0 : quiet + 1;
-            if (away > 8 || quiet > 100) done = 1;
+            int out = feed && (fed_x < x || fed_y < y || fed_x >= x + mw || fed_y >= y + mh); away = out ? away + 1 : 0; been_in |= !out; quiet = got ? 0 : quiet + 1;
+            if (away > (been_in ? 8 : 50) || quiet > 100) done = 1;
             if (!XPending(X)) continue;
         }
         XNextEvent(X, &e);
@@ -177,7 +179,7 @@ static void nap(double s) { if (s > 0) { struct timespec t = {(time_t)s, (long)(
 
 static EGLDisplay ed; static EGLSurface sf;
 static const char *platform_start(int shot) {
-    if (!(X = XOpenDisplay(0))) return "no X display";
+    if (!X && !(X = XOpenDisplay(0))) return "no X display";
     XSetErrorHandler(xerr); root = DefaultRootWindow(X);
     a_active = XInternAtom(X, "_NET_ACTIVE_WINDOW", 0); a_state = XInternAtom(X, "_NET_WM_STATE", 0); a_full = XInternAtom(X, "_NET_WM_STATE_FULLSCREEN", 0);
     a_wa = XInternAtom(X, "_GTK_WORKAREAS_D0", 0);
