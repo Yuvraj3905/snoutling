@@ -414,6 +414,10 @@ static float spring(float x, float *v, float target, float w, float dt) {  // cr
     float e = expf(-w * dt), a = x - target, b = *v + w * a;
     *v = (*v - w * b * dt) * e; return target + (a + b * dt) * e;
 }
+static void carry(float x, float y, float dt) {  // held by the pointer; the speed is kept for throwing
+    float lo, hi, k = 1 - expf(-12 * dt); bounds(&lo, &hi); x = clampf(x, lo, hi); y = fminf(y, floor_at(x));
+    d.vx += ((x - d.x) / dt - d.vx) * k; d.vy += ((y - d.y) / dt - d.vy) * k; d.x = x; d.y = y;
+}
 static int calm(void) { return d.gait < .02f && d.height <= 0 && d.y >= floor_at(d.x) - .5f; }
 
 static Frame update(float dt) {
@@ -444,13 +448,14 @@ static Frame update(float dt) {
     // travel: whole pixels per refresh, so motion is perfectly even
     d.step = 0;
     if ((d.st == WALK || d.st == RUN) && fabsf(d.yaw - d.tyaw) < 35) {
+        d.dir = d.tx > d.x ? 1 : -1;  // a throw may have carried it past the target
         float left = fabsf(d.tx - d.x), cruise = d.st == RUN ? K->runv : K->walkv;
         float v = cruise * smooth(0, d.st == RUN ? .5f : .3f, d.t) * clampf(left / (S * (d.st == RUN ? 1.6f : .35f)), .3f, 1);
         d.step = (int)fmaxf(1, roundf(v * S / refresh));
         moving = 1;
         float nx = d.x + d.dir * d.step, nf = floor_at(nx + d.dir * .5f * S);
         if (nf < ground - 2 && d.y >= ground) d.vy = -sqrtf(2 * 9 * S * (ground - nf + .35f * S));  // hop up to a higher screen edge
-        d.x = nx;
+        if (floor_at(nx) >= d.y - 2) d.x = nx;  // else wait at the edge until the hop is high enough
         if (left <= d.step) d.x = d.tx, go(IDLE, frand(1, 4));
         ground = floor_at(d.x);
     }
@@ -472,7 +477,9 @@ static Frame update(float dt) {
     // falling, thrown, hopping between screens
     if (d.st != HELD) {
         if (d.y < ground - .5f || d.vy < 0) {
-            d.vy += 9 * S * dt; d.y += d.vy * dt; d.x += d.vx * dt; memcpy(g, K->post[P_AIR], sizeof g); w = 12;
+            d.vy += 9 * S * dt; d.y += d.vy * dt; d.x += d.vx * dt;
+            if (floor_at(d.x) < ground - 2 && d.y > floor_at(d.x)) d.x -= d.vx * dt, d.vx *= -.4f;  // the side of a screen that sits higher
+            memcpy(g, K->post[P_AIR], sizeof g); w = 12;
             float lo, hi; bounds(&lo, &hi); if (d.x < lo || d.x > hi) d.x = clampf(d.x, lo, hi), d.vx *= -.4f;
             if (d.y >= floor_at(d.x) && d.vy > 0) { d.v[RY] = -clampf(d.vy / S, 0, 7) * .9f; d.vear += 300; d.y = floor_at(d.x); d.vy = d.vx = 0; }
         } else d.y = ground, d.vy = d.vx = 0;
@@ -629,10 +636,7 @@ static void cursor_at(int x, int y) {
 static void tick(void) {  // advance to now and draw
     double t = now(); float dt = clampf(t - ui.last, .001f, .1f); ui.last = t; ui.frame++;
     if (ui.tap && t - ui.tap > .35) ui.tap = 0, tapped(ui.head);  // wait briefly in case it becomes a double tap
-    if (d.st == HELD) {
-        float nx = curx + ui.offx, ny = fminf(cury + ui.offy, floor_at(nx)), k = 1 - expf(-12 * dt);
-        d.vx += ((nx - d.x) / dt - d.vx) * k; d.vy += ((ny - d.y) / dt - d.vy) * k; d.x = nx; d.y = ny;
-    }
+    if (d.st == HELD) carry(curx + ui.offx, cury + ui.offy, dt);
     Frame f = update(dt); draw(&f);
     if (chatty && ui.frame % 15 == 0) { int x, y; window_pos(&x, &y); V3 h = project(wpos[HEAD]); fprintf(stderr, "head %d %d\n", x + (int)h.x, y + (int)h.y); }
 }
@@ -707,7 +711,7 @@ static void soak(const char *name) {
             if (e == 11) menu_pick(2);
             if (e == 12) go(HELD, 1e9f), d.vx = d.vy = 0;
             if (e == 13) { moved = 1; nareas = 3 - nareas; bounds(&lo, &hi); d.x = clampf(d.x, lo, hi); d.tx = clampf(d.tx, lo, hi); }  // a screen comes or goes
-            if (d.st == HELD) { d.x += frand(-9, 9); d.y = fminf(d.y - frand(-6, 9), floor_at(d.x)); if (e > 5900) { go(IDLE, 2); d.vx = frand(-8, 8) * S; d.vy = frand(-6, 6) * S; } }
+            if (d.st == HELD) { carry(d.x + frand(-30, 30), d.y - frand(-6, 9), dt); if (e > 5900) { go(IDLE, 2); d.vx = frand(-8, 8) * S; d.vy = frand(-6, 6) * S; } }
             curx = d.x + frand(-900, 900);
         }
         float y0 = d.y; int held = d.st == HELD;

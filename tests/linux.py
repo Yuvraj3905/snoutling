@@ -6,12 +6,18 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); EXE = ROOT +
 STATES = "idle walk run sit lie sleep bow paw shake sniff jump spin belly pet held groom cute".split()
 SW, SH = 1600, 900
 
+def screen(n):
+    srv = ["Xvfb", f":{n}", "-screen", "0", f"{SW}x{SH}x24"] if shutil.which("Xvfb") else ["Xephyr", f":{n}", "-screen", f"{SW}x{SH}", "-no-host-grab"]
+    x, env = sp.Popen(srv, stdout=sp.DEVNULL, stderr=sp.DEVNULL), dict(os.environ, DISPLAY=f":{n}")
+    for _ in range(100):
+        if sp.run(["xwininfo", "-root"], env=env, capture_output=True).returncode == 0: return x, env
+        time.sleep(.1)
+    x.kill(); sys.exit(f"no private screen :{n}")
+
 class Live:
     def __init__(s, n, pet):
         s.pet, s.fails, s.lines, s.kids, s.tmp = pet, 0, [], [], tempfile.mkdtemp()
-        srv = ["Xvfb", f":{n}", "-screen", "0", f"{SW}x{SH}x24"] if shutil.which("Xvfb") else ["Xephyr", f":{n}", "-screen", f"{SW}x{SH}", "-no-host-grab"]
-        s.x = sp.Popen(srv, stdout=sp.DEVNULL, stderr=sp.DEVNULL); s.env = dict(os.environ, DISPLAY=f":{n}", SNOUTLING_LOG="1")
-        s.until(lambda: s.sh("xwininfo", "-root"), 10)
+        s.x, s.env = screen(n); s.env["SNOUTLING_LOG"] = "1"
     def sh(s, *a): return sp.run(a, env=s.env, capture_output=True, text=True, timeout=20).stdout
     def until(s, f, t=5):
         end = time.time() + t
@@ -38,9 +44,14 @@ class Live:
     def reacts(s, do, want, what, t=4):
         n = len(s.states()); do(); s.check(s.until(lambda: any(v in want for v in s.states()[n:]), t), f"{what} (then: {' '.join(s.states()[n:]) or 'nothing'})")
     def menu(s, item):  # opens the menu on the body and picks an entry, counted from 0
-        x, y = s.spot(); s.mouse("mousemove", x, y, "click", 3, "sleep", .3); m = s.popup()
+        m = s.rightclick()
         if m: s.mouse("mousemove", m[0] + 40, m[1] + int(m[3] * (item + .5) / 5), "sleep", .1, "click", 1)
         return m
+    def rightclick(s):  # it may walk away while being aimed at
+        for _ in range(6):
+            s.mouse("mousemove", *s.spot(), "click", 3, "sleep", .3); m = s.popup()
+            if m: return m
+            time.sleep(.5)
     def popup(s):
         for l in s.sh("xwininfo", "-root", "-children").splitlines():
             g = re.search(r"0x(\w+).* (\d+)x(\d+)\+-?\d+\+-?\d+\s+\+(-?\d+)\+(-?\d+)", l)
@@ -59,7 +70,7 @@ class Live:
         s.mouse("mousemove", *xy, "mousedown", 1); [s.mouse("mousemove", xy[0] + 8 * k, xy[1] - 25 * k) for k in range(1, 11)]; time.sleep(.3); up = s.box()[1]
         s.check(s.states()[-1] == "held" and up < floor - 150, f"drag lifts it ({floor} -> {up})")
         s.mouse("mouseup", 1); s.check(s.until(lambda: abs(s.box()[1] - floor) <= 1, 5), "falls back to the floor")
-        time.sleep(1); s.mouse("mousemove", *s.spot(), "click", 3, "sleep", .3); s.check(s.popup(), "right click opens the menu")
+        time.sleep(1); s.check(s.rightclick(), "right click opens the menu")
         s.mouse("mousemove", 5, 5, "click", 1, "sleep", .3); s.check(not s.popup() and p.poll() is None, "click elsewhere closes the menu")
         s.reacts(lambda: s.menu(2), ["sleep"], "menu: go to sleep")
         time.sleep(1.5); s.reacts(lambda: s.mouse("mousemove", *s.spot(), "click", 1), ["idle"], "tap wakes it up")
@@ -82,11 +93,11 @@ def live(job):
     finally: s.close()
     print("\n".join(s.lines), flush=True); return s.fails
 
-def look(job):  # every activity must be drawn whole: not empty, not cut off at the window edge
+def look(job, env):  # every activity must be drawn whole: not empty, not cut off at the window edge
     pet, st = job; bad = []
     with tempfile.TemporaryDirectory() as t:
         for at in ("0.4", "1.2", "3"):
-            r = sp.run([EXE, "--pet", pet, "--do", st, "--at", at, "--shot", t + "/a.ppm"], capture_output=True, text=True, timeout=60)
+            r = sp.run([EXE, "--pet", pet, "--do", st, "--at", at, "--shot", t + "/a.ppm"], capture_output=True, text=True, timeout=60, env=env)
             if r.returncode: return [f"{pet} {st} {at}s: exit {r.returncode} {r.stderr[-200:]}"]
             head, px = open(t + "/a.ppm", "rb").read().split(b"\n", 1); w, h = map(int, head.split()[1:3]); bg = px[:3]
             rows = [px[y * w * 3:(y + 1) * w * 3] for y in range(h)]
@@ -99,8 +110,9 @@ def look(job):  # every activity must be drawn whole: not empty, not cut off at 
 
 if __name__ == "__main__":
     pets = sys.argv[1:] or sorted(f[:-4] for f in os.listdir(ROOT + "/pets") if f.endswith(".pet")); many = max(2, min(4, (os.cpu_count() or 2) // 2))
+    x, env = screen(89)
     with cf.ThreadPoolExecutor(many) as ex:
-        bad = [b for r in ex.map(look, [(p, s) for p in pets for s in STATES if s not in ("held", "groom", "cute")]) for b in r]
-        print("\n".join("FAIL  " + b for b in bad) or f"PASS  {len(pets)} pets drawn whole in every activity", flush=True)
+        bad = [b for r in ex.map(lambda j: look(j, env), [(p, s) for p in pets for s in STATES if s not in ("held", "groom", "cute")]) for b in r]
+        print("\n".join("FAIL  " + b for b in bad) or f"PASS  {len(pets)} pets drawn whole in every activity", flush=True); x.terminate(); x.wait()
         fails = len(bad) + sum(ex.map(live, [(90 + i, p) for i, p in enumerate(pets)]))
     sys.exit(fails > 0)
