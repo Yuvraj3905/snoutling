@@ -4,7 +4,24 @@ A realistic pet that lives on your Windows or Linux (X11) desktop: a Rottweiler,
 
 ![Rottweiler, golden retriever, dachshund, arctic wolf, snow leopard, jaguar, river otter and Maine Coon](docs/pets.png)
 
-## Linux
+## Install
+
+Get the file for your system from the [latest release](https://github.com/Yuvraj3905/snoutling/releases/latest).
+
+**Windows 10 and 11:** unpack `snoutling-windows-x64.zip` and run `snoutling.exe`, keeping the `pets` folder next to it. The program is not signed, so Windows may say
+"Windows protected your PC"; click **More info**, then **Run anyway**. A paw appears in the system tray: click it to show or hide the pet, choose another one,
+or start it with Windows. Windows 11 may tuck the paw behind the **^** arrow; drag it out to keep it in view. Needs a graphics driver with OpenGL 3.3.
+
+**Ubuntu 22.04+ and Debian 12+:** `sudo apt install ./snoutling_*_amd64.deb`, then start Snoutling from your applications.
+
+**Other Linux (64-bit Intel or AMD):** unpack `snoutling-linux-x64.tar.gz` and run `./install.sh` in it; `./install.sh --uninstall` removes it.
+Needs libX11, libXext, libXrandr, libXft, and Mesa or another driver with EGL and OpenGL ES 3.
+
+On GNOME, log out and in after installing, then run `gnome-extensions enable rottie@desktop-pet` for a [paw in the top bar](#quick-settings-toggle-gnome-46).
+
+## Build it yourself
+
+On Linux:
 
     sudo apt install build-essential pkg-config libx11-dev libxext-dev libxrandr-dev libxft-dev libegl-dev libgles-dev
     git clone https://github.com/Yuvraj3905/snoutling.git && cd snoutling
@@ -12,16 +29,9 @@ A realistic pet that lives on your Windows or Linux (X11) desktop: a Rottweiler,
     ./rottie                    # the Rottweiler
     ./rottie --pet maine-coon   # any name from the table under Pets; starting one pet replaces the other
 
-GNOME 46 users can add a paw to the top bar, see [Quick Settings toggle](#quick-settings-toggle-gnome-46).
+On Windows, with [MinGW-w64](https://www.mingw-w64.org/) (for example from MSYS2) in your PATH: `mingw32-make windows`.
 
-## Windows 10 and 11
-
-With [MinGW-w64](https://www.mingw-w64.org/) (for example from MSYS2) in your PATH:
-
-    mingw32-make windows
-
-Then run `snoutling.exe`, keeping the `pets` folder next to it. A paw appears in the system tray: click it to show or hide the pet, choose another one,
-or start it with Windows. Windows 11 may tuck the paw behind the **^** arrow; drag it out to keep it in view. Needs a graphics driver with OpenGL 3.3.
+`make package-docker` builds the Linux downloads into `dist/`, `mingw32-make package-windows` the Windows folder.
 
 ## Playing with it
 
@@ -57,6 +67,8 @@ add its rigged model to `assets:` in the Makefile, then in `bake.py` write a tab
 | Maine Coon | `maine-coon` | [grab3d.com](https://grab3d.com/models/animals/maine-coon-cat/) |
 
 ## Quick Settings toggle (GNOME 46)
+
+From a source folder (the downloads already include this):
 
     make install
     # press Alt+F2, type r, Enter (X11), or log out and in
