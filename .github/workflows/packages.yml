@@ -1,0 +1,69 @@
+name: Packages
+on:
+  push:
+    tags: ['v*']
+    paths: ['packaging/**', '.github/workflows/packages.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: mkdir -p dist && make package-docker
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: dist, compression-level: 0 }
+  linux-test:
+    needs: linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ['ubuntu:22.04', 'ubuntu:24.04', 'ubuntu:rolling', 'debian:12', 'debian:13', 'fedora:latest', 'archlinux:latest']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: linux, path: dist }
+      - run: docker run --rm -v "$PWD":/src:ro ${{ matrix.system }} sh /src/packaging/test-linux.sh /src/dist
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: bash
+        run: |
+          mingw32-make package-windows
+          cd dist/windows && 7z a -tzip -mx=5 ../snoutling-windows-x64.zip snoutling > /dev/null
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: dist/snoutling-windows-x64.zip, compression-level: 0 }
+      - name: Software OpenGL for the test machine, which has no graphics card
+        shell: bash
+        run: |
+          curl -fsSL -o mesa.7z https://github.com/pal1000/mesa-dist-win/releases/download/24.2.7/mesa3d-24.2.7-release-msvc.7z
+          7z x -y -omesa mesa.7z x64 > /dev/null
+      - name: Run the unpacked zip from a folder with spaces and foreign letters
+        shell: pwsh
+        run: |
+          $dir = "$env:TEMP\Mein Ordner für Žofie 犬"
+          Expand-Archive dist\snoutling-windows-x64.zip $dir
+          Get-ChildItem $dir -Recurse | ForEach-Object { "$($_.Length)`t$($_.FullName)" }
+          'opengl32', 'libgallium_wgl', 'libglapi', 'dxil' | ForEach-Object { Copy-Item "mesa\x64\$_.dll" "$dir\snoutling" }
+          $exe = "$dir\snoutling\snoutling.exe"
+          $p = Start-Process -FilePath $exe -ArgumentList '--selftest' -PassThru -Wait -RedirectStandardOutput selftest.txt
+          Get-Content selftest.txt; if ($p.ExitCode) { throw "self-test: exit $($p.ExitCode)" }
+          $p = Start-Process -FilePath $exe -ArgumentList '--pet jaguar --do sit --at 1 --shot shot.ppm' -PassThru -Wait
+          if ($p.ExitCode -or (Get-Item shot.ppm).Length -lt 100000) { throw "picture: exit $($p.ExitCode)" }
+          "PASS  runs from $dir"
+  sums:
+    needs: [linux-test, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - run: cd dist && sha256sum snoutling* | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with: { name: release, path: dist, compression-level: 0 }

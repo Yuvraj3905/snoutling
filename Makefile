@@ -43,4 +43,20 @@ install: all
 	install -Dm644 -t $(EXT)/pets pets/*.pet
 	install -Dm644 -t $(EXT) extension/metadata.json extension/extension.js extension/paw-symbolic.svg
 
-.PHONY: all check check-memory check-live install pets windows
+# Downloads for other people, in dist/. Built inside Ubuntu 22.04 so they also run on older systems.
+VERSION = 1.0.0
+
+package: all
+	packaging/linux.sh $(VERSION)
+
+package-docker:
+	docker run --rm -v "$(CURDIR)":/src:ro -v "$(CURDIR)/dist":/out ubuntu:22.04 sh -ec 'cp -r /src /b; cd /b; rm -rf dist rottie assets; export DEBIAN_FRONTEND=noninteractive; \
+	  apt-get update -q > /dev/null; apt-get install -yq --no-install-recommends build-essential pkg-config libx11-dev libxext-dev libxrandr-dev libxft-dev libegl-dev libgles-dev > /dev/null; \
+	  make package; cp dist/* /out/; chown -R $(shell id -u):$(shell id -g) /out'
+
+package-windows: windows
+	mkdir -p dist/windows/snoutling
+	cp -r snoutling.exe pets LICENSE dist/windows/snoutling/
+	cp packaging/README-windows.txt dist/windows/snoutling/README.txt
+
+.PHONY: all check check-memory check-live install pets windows package package-docker package-windows
