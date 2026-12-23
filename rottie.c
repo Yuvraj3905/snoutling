@@ -969,7 +969,8 @@ int main(int argc, char **argv) {
     int start = doing ? state_named(doing) : IDLE;
     const char *bad = load_named(petname);
     if (bad) { char m[200]; snprintf(m, sizeof m, "pet '%.60s': %s", petname, bad); complain(m); return 1; }
-    srand(shot ? 1 : time(0));
+    unsigned seed = time(0); for (const char *c = petname; *c; c++) seed = seed * 31 + *c;  // pets started together must not think alike
+    srand(shot ? 1 : seed); rand();
     S = size * (shot ? 1 : screen_scale()) / 1.733f; W = 3.0f * S; H = 3.05f * S;
     if ((bad = platform_start(shot != 0))) { complain(bad); return 1; }
     gl_init(); read_areas();
