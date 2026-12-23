@@ -42,3 +42,7 @@ put its model in `assets/`, write a function like `maine_coon()` with its traits
     gnome-extensions enable rottie@desktop-pet
 
 The switch is called **Desktop Pet**; its arrow lists the installed pets. It remembers its state: left on, the pet starts at login. Remove with `gnome-extensions uninstall rottie@desktop-pet`.
+
+## License
+
+Code: [MIT](LICENSE). The pet models are CC0 1.0.

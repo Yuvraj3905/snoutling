@@ -14,6 +14,7 @@
 #include <fcntl.h>
 #include <math.h>
 #include <poll.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -96,6 +97,7 @@ static void fk(const Pose *p, Q *D, V3 *P) {
     }
 }
 static Pose clip_at(const Clip *c, float phase) {
+    if (!isfinite(phase)) phase = 0;
     float f = (phase - floorf(phase)) * c->nf, t = f - floorf(f);
     int a = (int)f % c->nf, b = (a + 1) % c->nf;
     Pose p;
@@ -107,6 +109,10 @@ static Pose clip_at(const Clip *c, float phase) {
 static void mix_pose(Pose *p, const Pose *a, float k) {
     for (int i = 0; i < NB; i++) p->q[i] = nlerp(p->q[i], a->q[i], k);
     p->root = add(mul(p->root, 1 - k), mul(a->root, k));
+}
+static int in_range(const void *v, size_t n, float lo, float hi) {  // false for NaN too
+    for (size_t i = 0; i < n; i++) { float x = ((const float *)v)[i]; if (!(x >= lo && x <= hi)) return 0; }
+    return 1;
 }
 static const char *load_pet(const char *path) {  // returns what is wrong with the file, or 0
     int fd = open(path, O_RDONLY | O_CLOEXEC); struct stat st;
@@ -124,13 +130,16 @@ static const char *load_pet(const char *path) {  // returns what is wrong with t
     NEED(h->nb == NB && h->ntrait == NTRAIT && h->nstate == NSTATE && h->npost == NPOST && h->nnum == NP, "layout does not match this program; run bake.py again");
     NEED(h->nvert > 0 && h->nvert < 65536 && h->nidx > 0 && h->nidx < 3000000 && h->nidx % 3 == 0 && h->ncol > 0 && h->ncol <= 4096 && h->nnrm > 0 && h->nnrm <= 4096, "file is damaged");
     const Traits *k; GET(k, sizeof *k);
-    const int *par; const V3 *joints; GET(par, sizeof parent); GET(joints, sizeof J);
+    NEED(in_range(k, sizeof *k / 4, -1e6f, 1e6f) && in_range(k->wander, NSTATE, 0, 1e6f) && in_range(k->tricks, NSTATE, 0, 1e6f), "file is damaged");
+    NEED(k->dbl >= 0 && k->dbl < NSTATE && k->napmin >= 0 && k->napmax >= k->napmin, "file is damaged");
+    const int *par; const V3 *joints; GET(par, sizeof parent); GET(joints, sizeof J); NEED(in_range(joints, NB * 3, -1e3f, 1e3f), "file is damaged");
     for (int b = 0; b < NB; b++) NEED(b ? par[b] >= 0 && par[b] < b : par[b] == -1, "file is damaged");
     Clip c[NCLIP];
     for (int i = 0; i < NCLIP; i++) {
         const int *n; GET(n, 12); c[i] = (Clip){n[0], ((const float *)n)[1], ((const float *)n)[2], 0, 0, 0};
-        NEED(n[0] >= (i < C_SLEEP) && n[0] <= 1000 && c[i].dur > 0 && c[i].speed > 0, "file is damaged");
+        NEED(n[0] >= (i < C_SLEEP) && n[0] <= 1000 && in_range(&c[i].dur, 1, .01f, 1000) && in_range(&c[i].speed, 1, .001f, 1000), "file is damaged");
         GET(c[i].q, n[0] * NB * sizeof(Q)); GET(c[i].root, n[0] * sizeof(V3));
+        NEED(in_range(c[i].q, n[0] * NB * 4, -1.01f, 1.01f) && in_range(c[i].root, n[0] * 3, -1e3f, 1e3f), "file is damaged");
     }
     const unsigned char *v, *ix, *tc, *tn;
     GET(v, h->nvert * 32); GET(ix, (h->nidx * 2 + 3) & ~3); GET(tc, h->ncol * h->ncol * 3); GET(tn, h->nnrm * h->nnrm * 3);
@@ -558,13 +567,14 @@ static Frame update(float dt) {
 static Display *X; static Window root, win; static Atom a_active, a_state, a_full, a_wa;
 static int xerr(Display *x, XErrorEvent *e) { (void)x; (void)e; return 0; }  // windows we inspect may vanish at any time
 
-static unsigned char *prop(Window w, Atom a, unsigned long *n) {
+static unsigned char *prop(Window w, Atom a, Atom type, unsigned long *n) {  // a list of longs, or 0
     Atom t; int f; unsigned long rest; unsigned char *p = 0; *n = 0;
-    if (XGetWindowProperty(X, w, a, 0, 64, 0, AnyPropertyType, &t, &f, n, &rest, &p) != Success || !*n) return 0;
+    if (XGetWindowProperty(X, w, a, 0, 64, 0, type, &t, &f, n, &rest, &p) != Success) { *n = 0; return 0; }
+    if (t != type || f != 32 || !*n) { if (p) XFree(p); *n = 0; return 0; }
     return p;
 }
 static void read_areas(void) {
-    unsigned long n; long *w = (long *)prop(root, a_wa, &n); nareas = 0;
+    unsigned long n; long *w = (long *)prop(root, a_wa, XA_CARDINAL, &n); nareas = 0;
     for (unsigned long i = 0; w && i + 3 < n && nareas < 8; i += 4) areas[nareas++] = (Rect){w[i], w[i + 1], w[i + 2], w[i + 3]};
     if (w) XFree(w);
     if (!nareas) {  // not GNOME: use whole monitors
@@ -575,8 +585,8 @@ static void read_areas(void) {
     if (!nareas) areas[nareas++] = (Rect){0, 0, DisplayWidth(X, DefaultScreen(X)), DisplayHeight(X, DefaultScreen(X))};
 }
 static int fullscreen_active(void) {
-    unsigned long n; int r = 0; Window *a = (Window *)prop(root, a_active, &n);
-    if (a && *a) { Atom *s = (Atom *)prop(*a, a_state, &n); for (unsigned long i = 0; s && i < n; i++) r |= s[i] == a_full; if (s) XFree(s); }
+    unsigned long n; int r = 0; Window *a = (Window *)prop(root, a_active, XA_WINDOW, &n);
+    if (a && *a) { Atom *s = (Atom *)prop(*a, a_state, XA_ATOM, &n); for (unsigned long i = 0; s && i < n; i++) r |= s[i] == a_full; if (s) XFree(s); }
     if (a) XFree(a);
     return r;
 }
@@ -658,6 +668,10 @@ static void selftest(void) {
     test_bad(g, z, 20, -1, 0, "not a pet"); test_bad(g, z, z, 0, 0, "not a pet"); test_bad(g, z, z, 4, 99, "another version");
     test_bad(g, z, z / 2, -1, 0, "truncated"); test_bad(g, z, z / 2, 8, z / 2, "truncated"); test_bad(g, z, z, 12, 70000, "damaged"); test_bad(g, z, z, 20, 27, "layout");
     test_bad(g, z, z, 12, 5, "damaged");  // indices past the end of the vertices
+    const int nan_ = 0x7fc00000, huge = 0x7149f2ca, five_hundred = 0x43fa0000, tiny = 0x0da24260;
+    int dbl = sizeof(Header) + offsetof(Traits, dbl), clip = sizeof(Header) + sizeof(Traits) + sizeof parent + sizeof J;
+    test_bad(g, z, z, dbl, five_hundred, "damaged"); test_bad(g, z, z, dbl, nan_, "damaged"); test_bad(g, z, z, sizeof(Header), nan_, "damaged");
+    test_bad(g, z, z, clip + 4, tiny, "damaged"); test_bad(g, z, z, clip + 4, nan_, "damaged"); test_bad(g, z, z, clip + 8, huge, "damaged"); test_bad(g, z, z, clip + 12, nan_, "damaged");
     assert(H0 == before);  // a bad file leaves the current pet in place
     float v = 0, x = 0; for (int i = 0; i < 600; i++) x = spring(x, &v, 1, 7, 1 / 60.f);
     assert(fabsf(x - 1) < 1e-3f);
