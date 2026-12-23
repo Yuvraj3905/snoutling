@@ -25,7 +25,7 @@ function Snap($name) {
   $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($s.Left, $s.Top, 0, 0, $i.Size); $i.Save("$out\$name.png"); $g.Dispose(); $i.Dispose()
 }
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-function Start-Pet($a, $log) { Start-Process $exe -ArgumentList $a -PassThru -RedirectStandardError "$out\$log.txt" }
+function Start-Pet($a, $log) { $s = Start-Process $exe -ArgumentList $a -PassThru -RedirectStandardError "$out\$log.txt"; $null = $s.Handle; $s }  # touching Handle keeps the exit code readable
 function Click($x, $y) { [void][U]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 300; [U]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 40; [U]::mouse_event(4,0,0,0,0) }
 
 $p = Start-Process $exe -ArgumentList '--selftest' -PassThru -Wait -RedirectStandardOutput "$out\selftest.txt"; Check ($p.ExitCode -eq 0) "self-test (exit $($p.ExitCode))"; if ($p.ExitCode) { Get-Content "$out\selftest.txt"; exit 1 }
@@ -56,6 +56,9 @@ $c = Start-Pet '--login' 'login'; Start-Sleep 2; Check (-not $c.HasExited -and -
 $t0 = $c.TotalProcessorTime.TotalMilliseconds; Start-Sleep 3; $c.Refresh(); Check (($c.TotalProcessorTime.TotalMilliseconds - $t0) -lt 60) 'uses no CPU while off'
 $e = Start-Pet '--do sleep' 'sleep'; Start-Sleep 2; Check ([U]::IsWindowVisible((Pet))) 'starting it by hand switches it on'
 $e.Refresh(); "INFO  private memory $([int]($e.PrivateMemorySize64 / 1MB)) MB, working set $([int]($e.WorkingSet64 / 1MB)) MB"
-[void][U]::PostMessage((Pet), 0x10, 0, 0); [void]$e.WaitForExit(3000); Check ($e.HasExited -and $e.ExitCode -eq 0) 'closes cleanly'
-foreach ($l in 'walk', 'sit') { $n = Get-Content "$out\$l.txt" | Where-Object { $_ -match '^\S+ \S+ [\d.]+$' } | ForEach-Object { [double]($_.Split(' ')[2]) } | Sort-Object; if ($n) { "INFO  $l frames $($n.Count) median $($n[[int]($n.Count/2)]) ms, 99% under $($n[[int]($n.Count*.99) - 1]) ms" } }
+[void][U]::PostMessage((Pet), 0x10, 0, 0); [void]$e.WaitForExit(3000); Check ($e.HasExited -and $e.ExitCode -eq 0) "closes cleanly (exited $($e.HasExited), code $($e.ExitCode))"
+foreach ($l in 'walk', 'sit') { foreach ($c in 1, 2) {
+  $n = @(Get-Content "$out\$l.txt" | Where-Object { $_ -match '^\S+ \S+ [\d.]+$' } | ForEach-Object { [double]($_.Split(' ')[$c]) } | Sort-Object)
+  if ($n.Count) { "INFO  $l $(('', 'drawing', 'whole frame')[$c]): median $($n[[int]($n.Count/2)]) ms of $($n.Count) frames" }
+} }
 if ($script:failed) { exit 1 }

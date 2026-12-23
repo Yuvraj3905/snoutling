@@ -96,7 +96,7 @@ static void tray_menu(void) {
     HMENU m = CreatePopupMenu(); char pets[32][64]; int n = list_pets(pets, 32); wchar_t w[64];
     AppendMenuW(m, MF_STRING | (off ? 0 : MF_CHECKED), 1, L"Show my pet"); AppendMenuW(m, MF_SEPARATOR, 0, 0);
     for (int i = 0; i < n; i++) {  // 'maine-coon' -> 'Maine Coon'
-        char t[64]; snprintf(t, sizeof t, "%s", pets[i]);
+        char t[64]; memcpy(t, pets[i], sizeof t);
         for (char *c = t; *c; c++) { if (*c == '-') *c = ' '; if ((c == t || c[-1] == ' ') && *c >= 'a' && *c <= 'z') *c -= 32; }
         widen(t, w, 64); AppendMenuW(m, MF_STRING, 100 + i, w); if (!strcmp(pets[i], petname)) CheckMenuRadioItem(m, 100, 100 + n, 100 + i, MF_BYCOMMAND);
     }
@@ -187,11 +187,11 @@ static int platform_run(void) {
         POINT p; if (GetCursorPos(&p)) { if (wants_cursor()) cursor_at(p.x, p.y); click_through(p); }
         tick(); present();
         if (hidden) { hidden = 0; ShowWindow(win, SW_SHOWNOACTIVATE); }
-        int want = pace(); double end = t + (want == 3 ? 1 / 12. : .6 * want / refresh), left;
+        double drawn = now(); int want = pace(); double end = t + (want == 3 ? 1 / 12. : .6 * want / refresh), left;
         if (want < 3) for (int i = 0; i < want; i++) DwmFlush();  // waits for the next screen refresh
         while ((left = end - now()) > .001)                       // also covers sessions where that returns at once
             if (MsgWaitForMultipleObjects(0, 0, 0, (DWORD)(left * 1000), QS_ALLINPUT) == WAIT_OBJECT_0) break;
-        if (stats) { double n = now(); if (ui.frame > 60) fprintf(stderr, "%d %d %.2f\n", (int)d.x, (int)d.y, (n - prev) * 1000); prev = n; }
+        if (stats) { double n = now(); if (ui.frame > 60) fprintf(stderr, "%d %.2f %.2f\n", (int)d.x, (drawn - t) * 1000, (n - prev) * 1000); prev = n; }
     }
     Shell_NotifyIconW(NIM_DELETE, &tray); return 0;
 }
