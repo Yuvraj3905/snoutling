@@ -35,6 +35,8 @@ $env:SNOUTLING_STATS = '1'
 $a = Start-Pet '--pet maine-coon --do walk' 'walk'; Start-Sleep 3; $b1 = Box; Snap 'walk'; Start-Sleep 1; $b2 = Box
 Check ((Pet) -ne 0 -and [U]::IsWindowVisible((Pet))) 'window shows'
 Check ($b1.L -ne $b2.L) "walks ($($b1.L) -> $($b2.L))"
+# small enough to draw quickly without a graphics card, so this shows the pacing itself
+$s = Start-Pet '--pet rottweiler --size 80 --do walk' 'small'; Start-Sleep 5
 $b = Start-Pet '--pet rottweiler --do sit' 'sit'; Start-Sleep 2
 Check ($a.HasExited -and -not $b.HasExited) 'new copy replaces the old one'
 $r = Box; $w = $r.R - $r.L; $h = $r.B - $r.T; $x = $r.L + [int]($w * .5); $y = $r.T + [int]($h * .6)
@@ -57,7 +59,7 @@ $t0 = $c.TotalProcessorTime.TotalMilliseconds; Start-Sleep 3; $c.Refresh(); Chec
 $e = Start-Pet '--do sleep' 'sleep'; Start-Sleep 2; Check ([U]::IsWindowVisible((Pet))) 'starting it by hand switches it on'
 $e.Refresh(); "INFO  private memory $([int]($e.PrivateMemorySize64 / 1MB)) MB, working set $([int]($e.WorkingSet64 / 1MB)) MB"
 [void][U]::PostMessage((Pet), 0x10, 0, 0); [void]$e.WaitForExit(3000); Check ($e.HasExited -and $e.ExitCode -eq 0) "closes cleanly (exited $($e.HasExited), code $($e.ExitCode))"
-foreach ($l in 'walk', 'sit') { foreach ($c in 1, 2) {
+foreach ($l in 'small', 'walk', 'sit') { foreach ($c in 1, 2) {
   $n = @(Get-Content "$out\$l.txt" | Where-Object { $_ -match '^\S+ \S+ [\d.]+$' } | ForEach-Object { [double]($_.Split(' ')[$c]) } | Sort-Object)
   if ($n.Count) { "INFO  $l $(('', 'drawing', 'whole frame')[$c]): median $($n[[int]($n.Count/2)]) ms of $($n.Count) frames" }
 } }

@@ -322,7 +322,7 @@ def rigged(name, pet, scale, src, out=None, place={}, fold={}, center=0, ruff=Fa
         pts.append(tri3[0] + u[ok][:, None] * (tri3[1] - tri3[0]) + v[ok][:, None] * (tri3[2] - tri3[0])); dst.append(np.c_[yy[ok], xx[ok]])
     pts, dst = np.concatenate(pts), np.concatenate(dst); _, near = tree.query(pts, k=3, workers=4)
     col = np.zeros((S, S, 3), "u1"); col[dst[:, 0], dst[:, 1]] = src_col[near].mean(1)
-    else: empty = np.ones((S, S), bool); empty[dst[:, 0], dst[:, 1]] = False; col, = spread(empty, col)
+    empty = np.ones((S, S), bool); empty[dst[:, 0], dst[:, 1]] = False; col, = spread(empty, col)
     nrm = np.array([[[128, 128, 200]]], "u1")  # coat detail is in the colour
 
     # skeleton: its own joints, folded onto the common bone list
