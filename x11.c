@@ -158,8 +158,9 @@ static int menu(int x, int y) {  // tiny modal popup; returns the chosen row or 
         dirty = 0; XEvent e;
         if (!XPending(X)) {  // on Wayland a click outside is not seen, so it also closes when the pointer stays away
             struct pollfd pf = {ConnectionNumber(X), POLLIN, 0}; int got = poll(&pf, 1, 100); read_feed();
-            int out = feed && (fed_x < x || fed_y < y || fed_x >= x + mw || fed_y >= y + mh); away = out ? away + 1 : 0; been_in |= !out; quiet = got ? 0 : quiet + 1;
-            if (away > (been_in ? 8 : 50) || quiet > 100) done = 1;
+            int g = been_in ? 0 : 80, out = feed && (fed_x < x - g || fed_y < y - g || fed_x >= x + mw + g || fed_y >= y + mh + g);  // it opens next to the pointer
+            away = out ? away + 1 : 0; been_in |= fed_x >= x && fed_y >= y && fed_x < x + mw && fed_y < y + mh; quiet = got ? 0 : quiet + 1;
+            if (away > 8 || quiet > 100) done = 1;
             if (!XPending(X)) continue;
         }
         XNextEvent(X, &e);

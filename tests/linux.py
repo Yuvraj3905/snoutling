@@ -119,7 +119,7 @@ def company(job):  # windows to stand on, and two pets at once
         tell("w 7,560,480,600,300;9,300,600,1000,200;\n"); time.sleep(.6); b = s.box(); s.check((b[0] - a[0], b[1] - a[1]) == (60, 30), f"feed: rides along ({a[:2]} -> {b[:2]})")
         seen = lambda: "IsViewable" in s.sh("xwininfo", "-id", str(a[4])); tell("f 1\n"); s.check(s.until(lambda: not seen(), 4), "feed: hides behind a full-screen window"); tell("f 0\n"); s.check(s.until(seen, 4), "feed: comes back")
         n = len(s.said()); tell("w \n" + "x" * 20000 + "\n"); s.check(s.until(lambda: "does fall" in s.said()[n:], 4) and p.poll() is None, "feed: windows gone, and a broken line does no harm")
-        s.until(lambda: s.states()[-1] in ("idle", "sit", "lie"), 8); tell("c 5 5\n"); m = s.rightclick(); time.sleep(2); s.check(m and s.popup(), "feed: the menu waits for the pointer to come in")
+        s.until(lambda: s.states()[-1] in ("idle", "sit", "lie"), 8); m = s.rightclick(); tell(f"c {m[0] + 40} {m[1] + m[3] + 15}\n" if m else ""); time.sleep(2); s.check(m and s.popup(), "feed: the menu waits for the pointer to come in")
         if m: tell(f"c {m[0] + 40} {m[1] + 20}\n"); time.sleep(1.5); s.check(s.popup(), "feed: the menu stays while the pointer is in it"); tell("c 5 5\n"); s.check(s.until(lambda: not s.popup(), 3), "feed: the menu closes when the pointer leaves")
         p.stdin.close(); time.sleep(.5); s.check(p.poll() is None, "feed: goes on without the extension")
         w = s.box()[2]; s.sh("xprop", "-root", "-f", "RESOURCE_MANAGER", "8s", "-set", "RESOURCE_MANAGER", "Xft.dpi:\t192\n"); q = s.start(); s.until(s.head, 5); time.sleep(.5)
