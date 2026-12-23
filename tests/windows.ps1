@@ -18,7 +18,7 @@ public static class U {
 [void][U]::SetProcessDPIAware()
 $exe = Join-Path $Dir 'snoutling.exe'; $out = Join-Path $Dir 'out'; New-Item -Force -ItemType Directory $out | Out-Null
 function Check($ok, $what) { if ($ok) { "PASS  $what" } else { "FAIL  $what"; $script:failed = $true } }
-function Pet { [U]::FindWindow('SnoutlingPet', $null) }
+function Pet { [U]::FindWindow('SnoutlingPet', [NullString]::Value) }
 function Box { $r = New-Object U+RECT; [void][U]::GetWindowRect((Pet), [ref]$r); $r }
 function Snap($name) {
   $s = [System.Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object Drawing.Bitmap $s.Width, $s.Height
