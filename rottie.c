@@ -978,6 +978,6 @@ int main(int argc, char **argv) {
     else if (doing) go(start, !shot ? 6 : start == SHAKE || start == JUMP || start == SPIN || start == PAW || start == PET ? 3 : 1e3f);
     if (shot) return save_shot(shot, at);
     if (join && !drop_in) { float lo, hi; bounds(&lo, &hi); d.x = frand(lo, hi); d.y = floor_at(d.x); }  // not on top of the others
-    if (drop_in) d.y = areas[0].y + S, go(IDLE, 2);
+    if (drop_in) d.y = areas[0].y + S, go(IDLE, 25);
     load_mood(); ui.last = now(); int code = platform_run(); save_mood(); return code;
 }
