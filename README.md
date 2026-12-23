@@ -88,6 +88,8 @@ add its rigged model to `assets:` in the Makefile, then in `bake.py` write a tab
 The switch is called **Desktop Pet**. Its arrow lists the installed pets: tick as many as you like. It remembers its state: left on, your pets start at login.
 A paw in the top bar shows whether they are out; it is dimmed while they are off. Remove with `gnome-extensions uninstall rottie@desktop-pet`.
 
+On Wayland, start pets with this switch: it tells them where the pointer and your windows are, which Wayland hides from them.
+
 Tested on every version from 46 to 51 with `tests/extension.py` (needs Docker).
 
 ## License

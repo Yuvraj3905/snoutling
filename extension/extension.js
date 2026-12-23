@@ -1,6 +1,8 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Meta from 'gi://Meta';
+import Mtk from 'gi://Mtk';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Ornament, PopupMenuItem} from 'resource:///org/gnome/shell/ui/popupMenu.js';
@@ -13,6 +15,12 @@ const config = name => GLib.build_filenamev([GLib.get_user_config_dir(), name]);
 const OFF = config('rottie-off');
 // The chosen pets, one name per line.
 const CHOICE = config('rottie-pet');
+
+// The pets are X11 programs. On Wayland they cannot see the pointer or other windows by themselves, so this tells them.
+// GNOME 50 and later have no other session, and may drop the question.
+const WAYLAND = Meta.is_wayland_compositor?.() ?? true;
+const FEED_MS = 50;
+const STANDABLE = [Meta.WindowType.NORMAL, Meta.WindowType.DIALOG, Meta.WindowType.MODAL_DIALOG, Meta.WindowType.UTILITY];
 
 // 'maine-coon' -> 'Maine Coon'
 const label = pet => pet.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
@@ -44,6 +52,9 @@ export default class RottieExtension extends Extension {
     // Also runs when the screen locks; the saved choices are left alone.
     disable() {
         this._stopAll();
+        if (this._timer)
+            GLib.source_remove(this._timer);
+        this._timer = null;
         this._toggle.destroy();
         this._indicator.destroy();
         this._toggle = this._indicator = this._running = this._items = null;
@@ -145,12 +156,17 @@ export default class RottieExtension extends Extension {
     _start(pet) {
         let proc;
         try {
-            proc = Gio.Subprocess.new([`${this.path}/rottie`, '--join', '--pet', pet], Gio.SubprocessFlags.NONE);
+            proc = Gio.Subprocess.new([`${this.path}/rottie`, '--join', ...WAYLAND ? ['--feed'] : [], '--pet', pet],
+                WAYLAND ? Gio.SubprocessFlags.STDIN_PIPE : Gio.SubprocessFlags.NONE);
         } catch (e) {
             Main.notifyError('The desktop pet could not start', e.message);
             return;
         }
         this._running.set(pet, proc);
+        if (WAYLAND) {
+            proc.told = [];
+            this._timer ??= GLib.timeout_add(GLib.PRIORITY_DEFAULT_IDLE, FEED_MS, () => this._feed());
+        }
         proc.wait_async(null, () => {
             if (this._running?.get(pet) !== proc)
                 return; // stopped by us
@@ -159,6 +175,42 @@ export default class RottieExtension extends Extension {
                 this._left(pet); // Quit from the pet's own menu
             this._show();
         });
+    }
+
+    // What x11.c reads with --feed: pointer, whether the focused window is full screen, and windows from the top down.
+    _feed() {
+        if (!this._running?.size) {
+            this._timer = null;
+            return GLib.SOURCE_REMOVE;
+        }
+        const [x, y] = global.get_pointer(), space = global.workspace_manager.get_active_workspace();
+        const all = global.get_window_actors().map(a => a.meta_window);
+        // With scaled screens X11 programs may count in other pixels than the shell; any X11 window can convert.
+        const x11 = all.find(w => w?.get_client_type() === Meta.WindowClientType.X11 && w.stage_to_protocol_rect);
+        const convert = r => x11?.stage_to_protocol_rect(r) ?? r;
+        const pointer = convert(new Mtk.Rectangle({x: Math.round(x), y: Math.round(y), width: 1, height: 1}));
+        const windows = all.filter(w => w && STANDABLE.includes(w.get_window_type()) && w.located_on_workspace(space) && w.showing_on_its_workspace())
+            .reverse().slice(0, 64).map(w => {
+                const r = convert(w.get_frame_rect());
+                return [w.get_stable_sequence(), r.x, r.y, r.width, r.height].join();
+            });
+        const lines = [`c ${pointer.x} ${pointer.y}\n`, `f ${global.display.focus_window?.is_fullscreen() ? 1 : 0}\n`, `w ${windows.join(';')}\n`];
+        for (const proc of this._running.values()) {
+            const news = lines.filter((line, i) => line !== proc.told[i]);
+            if (proc.writing || !news.length)
+                continue; // a pet that is slow to read misses a few updates instead of holding up the shell
+            proc.told = lines;
+            proc.writing = true;
+            proc.get_stdin_pipe().write_bytes_async(new GLib.Bytes(new TextEncoder().encode(news.join(''))), GLib.PRIORITY_DEFAULT, null, (pipe, res) => {
+                try {
+                    pipe.write_bytes_finish(res);
+                    proc.writing = false;
+                } catch {
+                    // the pet is gone; wait_async() tidies up
+                }
+            });
+        }
+        return GLib.SOURCE_CONTINUE;
     }
 
     _stop(pet) {

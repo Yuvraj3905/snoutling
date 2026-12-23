@@ -59,7 +59,7 @@ class Shell:
         dog, cat, fox = "rottweiler", "maine-coon", "arctic-wolf"
         s.check(s.until(lambda: s.js("global.pet.state") == 1), f"extension loads ({s.js('String(global.pet.error)')})")
         s.check(s.until(lambda: s.running() == [dog]), "starts the default pet at login"); s.check(s.ui()[:3] == [True, "Rottweiler", 255], f"switch and paw are on: {s.ui()}")
-        s.check(open("/tmp/started").read().split("\n")[0] == f"--join --pet {dog}", "launch command")
+        s.check(open("/tmp/started").read().split("\n")[0] == f"--join --feed --pet {dog}", "launch command")
         s.js("Main.panel.statusArea.quickSettings.menu.open(), global.pet.stateObj._toggle.menu.open(), 1"); time.sleep(.6)
         s.tick(cat); s.tick(fox); time.sleep(.3)
         s.check(s.running() == [fox, cat, dog] and s.saved() == [dog, cat, fox], f"ticking adds pets: {s.running()} saved {s.saved()}")
@@ -89,15 +89,22 @@ class Shell:
             time.sleep(.06)
     def states(s): s.log.flush(); return re.findall(r"^state (\w+)$", open("/tmp/shell.log").read(), re.M)
     def head(s): h = re.findall(r"^head (-?\d+) (-?\d+)$", open("/tmp/shell.log").read(), re.M); return tuple(map(int, h[-1])) if h else None
-    def box(s): return s.js("(a => a && [a.x, a.y, a.width, a.height])(global.get_window_actors().find(a => a.meta_window.title === 'Rottie'))")
+    def box(s): return s.js("(a => a?.visible ? [a.x, a.y, a.width, a.height] : null)(global.get_window_actors().find(a => a.meta_window.title === 'Rottie'))")
+    def said(s, what): return open("/tmp/shell.log").read().count(what + "\n")
     def body(s): x, y, w, h = s.box(); return x + w / 2, y + h * .62
     def x(s, *a): return sp.run(a, env=s.xenv, capture_output=True, text=True).stdout
     def popup(s): return re.search(r"0x\w+.* 170x158\+-?\d+\+-?\d+\s+\+(-?\d+)\+(-?\d+)", s.x("xwininfo", "-root", "-children"))
     def rightclick(s):  # it may walk away while being aimed at
         for _ in range(5):
-            s.still(); s.mouse(s.body(), "3+", "3-"); time.sleep(.6); m = s.popup()
+            s.js("Main.overview.visible && Main.overview.hide(), 1"); s.still(); s.mouse(s.body(), "3+", "3-"); m = s.until(s.popup, 1)
             if m: return m
             s.mouse((800, 40), "1+", "1-"); time.sleep(.5)  # closes whatever opened instead
+    def place(s, x, y):  # moves the Wayland window and tells where it is now
+        w = "global.get_window_actors().map(a => a.meta_window).filter(w => w.get_client_type() === 0)"
+        s.js(f"{w}.forEach(w => w.move_frame(true, {x}, {y})), 1"); time.sleep(1); return s.js(w + ".map(w => (r => [r.x, r.y, r.width, r.height])(w.get_frame_rect()))[0]")
+    def pick(s, item):
+        m = s.rightclick()
+        if m: s.mouse((int(m[1]) + 40, int(m[2]) + 19 + 30 * item), "1+", "1-"); time.sleep(.5)
     def still(s): s.until(lambda: s.states()[-1] in ("idle", "sit", "lie"), 9)
 
     def real(s):
@@ -105,28 +112,44 @@ class Shell:
         if not s.until(lambda: s.box() and s.head(), 20): s.check(False, f"the pet appears; running {s.running()}"); return
         env = dict(l.split("=", 1) for l in open(f"/proc/{s.pid('rottweiler')}/environ").read().split("\0") if "=" in l); s.xenv = dict(os.environ, **{k: v for k, v in env.items() if k in ("DISPLAY", "XAUTHORITY")})
         x, y, w, h = s.box(); s.check(900 <= y + h <= 920, f"the pet appears at the bottom of the screen ({x},{y} {w}x{h})")
-        win = sp.Popen(["zenity", "--info", "--text=a Wayland window", "--width=1500", "--height=800"], env=dict(os.environ, WAYLAND_DISPLAY=env.get("WAYLAND_DISPLAY", "wayland-0"), GDK_BACKEND="wayland"), stdout=sp.DEVNULL, stderr=sp.DEVNULL)
-        up = s.until(lambda: s.js("global.get_window_actors().some(a => a.meta_window.get_client_type() === 0)"), 10); s.js("global.get_window_actors().filter(a => a.meta_window.get_client_type() === 0).forEach(a => a.meta_window.maximize?.(3)), 1"); time.sleep(2)
-        s.check(up and s.js("global.get_window_actors().at(-1).meta_window.title") == "Rottie", f"stays above a Wayland window: {s.js('global.get_window_actors().map(a => a.meta_window.title)')}"); s.shot("over-window")
+        win = sp.Popen(["zenity", "--info", "--text=a Wayland window", "--width=900", "--height=300"], env=dict(os.environ, WAYLAND_DISPLAY=env.get("WAYLAND_DISPLAY", "wayland-0"), GDK_BACKEND="wayland"), stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+        up = s.until(lambda: s.js("global.get_window_actors().some(a => a.meta_window.get_client_type() === 0)"), 10); time.sleep(1); s.place(350, 590); time.sleep(.5)
+        s.check(up and s.js("global.get_window_actors().at(-1).meta_window.title") == "Rottie", f"stays above a Wayland window: {s.js('global.get_window_actors().map(a => a.meta_window.title)')}"); s.shot("over-window"); s.place(350, 40)  # too high up to stand on
         print("INFO ", s.version, "root:", s.x("xprop", "-root", "_GTK_WORKAREAS_D0", "_NET_ACTIVE_WINDOW", "_NET_WORKAREA", "_NET_CLIENT_LIST_STACKING").replace("\n", " | "))
-        s.still(); n = len(s.states()); x, y, w, h = s.box(); print("INFO ", s.version, "pet", s.box(), "head", s.head())
-        s.mouse((x + 5, y + 5), "1+", "1-"); time.sleep(.7); s.check(s.states()[n:] in ([], ["idle"], ["walk"]), f"empty corner lets clicks through {s.states()[n:]}")
+        s.still(); print("INFO ", s.version, "pet", s.box(), "head", s.head())
+        for _ in range(3):  # it may start something by itself just then
+            s.still(); n = len(s.states()); x, y = s.box()[:2]; s.mouse((x + 5, y + 5), "1+", "1-"); time.sleep(.7); did = s.states()[n:]
+            if not did: break
+        s.check(not did, f"empty corner lets clicks through {did}")
         m = s.rightclick(); s.shot("pet-menu"); s.check(m, "right click opens the menu")
         if m:
-            s.mouse((int(m[1]) + 40, int(m[2]) + 49), "1+", "1-"); s.check(s.until(lambda: s.states()[-1] == "sit", 3), f"menu: stay here {s.states()[-3:]}"); time.sleep(1.5)
-            n = len(s.states()); s.mouse(s.head(), "1+", "1-"); s.check(s.until(lambda: "pet" in s.states()[n:], 3), f"tap on the head pets it {s.states()[n:]}"); time.sleep(3); s.still()
+            s.mouse((300, 200)); s.check(s.until(lambda: not s.popup(), 3), "the menu closes when the pointer stays outside")
+            for _ in range(3):  # the pet may move while it is being aimed at
+                n = len(s.states()); s.pick(1)
+                if s.until(lambda: "sit" in s.states()[n:], 2): break
+            s.check("sit" in s.states()[n:], f"menu: stay here {s.states()[n:]}"); time.sleep(1.5); n = len(s.states())
+            for _ in range(3):
+                s.mouse(s.head(), "1+", "1-")
+                if s.until(lambda: "pet" in s.states()[n:], 2): break
+            s.check("pet" in s.states()[n:], f"tap on the head pets it {s.states()[n:]}"); time.sleep(3); s.still()
             floor = s.box()[1]; bx, by = s.body(); s.mouse((bx, by), "1+", *[(bx + 8 * k, by - 25 * k) for k in range(1, 11)]); time.sleep(.4); top = s.box()[1]; s.shot("drag"); s.mouse("1-")
             s.check(s.states()[-2:].count("held") and top < floor - 150, f"drag lifts it ({floor} -> {top})"); s.check(s.until(lambda: abs(s.box()[1] - floor) <= 1, 5), "falls back to the floor")
-            time.sleep(1); m = s.rightclick(); s.mouse((300, 300), "1+", "1-"); time.sleep(.4); print("INFO ", s.version, "menu after a click on a Wayland window:", "still open" if s.popup() else "closed"); m = s.popup() or s.rightclick()
-            if m: # does it follow a pointer that is over the desktop or a Wayland window?
-                s.mouse((int(m[1]) + 40, int(m[2]) + 19), "1+", "1-"); a = s.box()[0]; far = 150 if a > 600 else 1450; s.mouse((far, 300)); time.sleep(7); b = s.box()[0]
-                print("INFO ", s.version, f"follow: pet {a} -> {b}, pointer {far}", s.states()[-4:])
-        s.js("global.get_window_actors().filter(a => a.meta_window.get_client_type() === 0).forEach(a => a.meta_window.make_fullscreen()), 1"); time.sleep(2.5)
-        print("INFO ", s.version, "behind a full-screen Wayland window the pet is", "visible" if s.box() else "hidden"); s.shot("fullscreen"); win.kill(); time.sleep(1.5)
-        if s.box() or s.until(s.box, 3):
-            m = s.rightclick()
-            if m: s.mouse((int(m[1]) + 40, int(m[2]) + 139), "1+", "1-")
-            s.check(s.until(lambda: not s.running() and s.off(), 4), "menu: quit switches the pet off")
+            s.pick(0); a = s.box()[0]; far = 150 if a > 600 else 1450; s.place(0 if far == 150 else 580, 40); s.mouse((far, 200)); mid = lambda: s.box()[0] + 199
+            s.check(s.until(lambda: abs(mid() - far) < max(330, abs(a + 199 - far) - 350), 30), f"follows the pointer over a Wayland window ({a + 199} -> {mid()}, pointer {far})"); s.pick(1)
+        wl = "global.get_window_actors().map(a => a.meta_window).filter(w => w.get_client_type() === 0)"
+        s.js(wl + ".forEach(w => w.make_fullscreen()), 1"); s.check(s.until(lambda: not s.box(), 6), "hides behind a full-screen Wayland window"); s.shot("fullscreen")
+        s.js(wl + ".forEach(w => w.unmake_fullscreen()), 1"); s.check(s.until(s.box, 6), "comes back afterwards"); time.sleep(1)
+        x, y, w, h = s.place(350, 480); n = s.said("does perch"); s.still(); bx, by = s.body(); goal = (x + w // 2, y - 190)
+        s.mouse((bx, by), "1+", *[(bx + (goal[0] - bx) * k / 8, by + (goal[1] - by) * k / 8) for k in range(1, 9)], goal); time.sleep(.6); s.mouse("1-")
+        feet = lambda: s.box()[1] + 404 - 16
+        s.check(s.until(lambda: s.said("does perch") > n, 5), f"lands on a Wayland window (window top {y}, floor of the pet {feet()})"); time.sleep(.8); s.shot("perch");
+        a, f = s.box()[0], feet(); x2, y2 = s.place(x + 90, y - 60)[:2]; b, g = s.box()[0], feet(); s.check(abs((b - a) - (x2 - x)) < 60 and abs((g - f) - (y2 - y)) < 6, f"rides along when the window moves by {x2 - x},{y2 - y}: pet moved {b - a},{g - f}"); s.shot("ride")
+        n = s.said("does fall"); win.kill(); s.check(s.until(lambda: s.said("does fall") > n, 5) and s.until(lambda: s.box()[1] >= 511, 5), f"falls when the window closes ({s.box()})"); time.sleep(1)
+        s.pick(4); s.check(s.until(lambda: not s.running() and s.off(), 4), "menu: quit switches the pet off"); s.check(s.until(lambda: s.js("global.pet.stateObj._timer") is None, 2), "nothing keeps polling while no pet is out")
+        n = s.said("mates 1"); s.toggle(); s.tick("maine-coon"); s.check(s.until(lambda: s.said("mates 1") >= n + 2, 15) and len(s.running()) == 2, f"two real pets see each other ({s.running()})"); time.sleep(2); s.shot("two")
+        print("INFO ", s.version, "shell time per update:", s.js("(() => { const t = imports.gi.GLib.get_monotonic_time(); for (let i = 0; i < 500; i++) global.pet.stateObj._feed(); return (imports.gi.GLib.get_monotonic_time() - t) / 500; })()"), "microseconds, with", s.js("global.get_window_actors().length"), "windows")
+        os.kill(s.pid("maine-coon"), 9); s.check(s.until(lambda: s.running() == ["rottweiler"], 4), "survives a pet that dies"); time.sleep(.5)
+        s.js("global.pet.stateObj.disable(), 1"); s.check(s.js("global.pet.stateObj._timer") is None and s.until(lambda: not s.box(), 3), "disabling stops the updates and the pets")
 
 def inside():
     os.environ.update(HOME=HOME, XDG_RUNTIME_DIR="/tmp/run", XDG_CONFIG_HOME=CONF[:-1], LIBGL_ALWAYS_SOFTWARE="1", SNOUTLING_LOG="1", DBUS_SYSTEM_BUS_ADDRESS="unix:path=/run/dbus/system_bus_socket", NO_AT_BRIDGE="1")
@@ -141,10 +164,10 @@ def inside():
     for part in (s.start, s.logic, s.real):
         try: part()
         except Exception as e: s.check(False, f"{part.__name__} stopped by {e!r}"); break
-    errors = re.findall(r"^.*(?:JS ERROR|rottie@desktop-pet).*$", open("/tmp/shell.log").read(), re.M); errors = [e for e in errors if "login" not in e and "rottie@" in e]
+    errors = [e for e in re.findall(r"JS ERROR.*(?:\n.*){0,6}", open("/tmp/shell.log").read()) if UUID in e]
     s.check(not errors, f"no errors logged by the extension {errors[:3]}"); shutil.copy("/tmp/shell.log", "/out/shell.log"); s.p.kill(); return s.fails
 
 if __name__ == "__main__":
     if "--inside" in sys.argv: sys.exit(inside() > 0)
-    with cf.ThreadPoolExecutor(3) as ex: out = list(ex.map(outside, sys.argv[1:] or RELEASES))
+    with cf.ThreadPoolExecutor(2) as ex: out = list(ex.map(outside, sys.argv[1:] or RELEASES))
     print("".join(out)); sys.exit(any("FAIL" in o for o in out))
