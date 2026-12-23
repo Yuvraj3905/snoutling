@@ -602,11 +602,16 @@ static void pointer_up(int x, int y) {
     }
 }
 enum { NMENU = 5 };
+#ifdef _WIN32
+#define LEAVE "Hide"  // the tray icon stays, to bring it back
+#else
+#define LEAVE "Quit"
+#endif
 static const char *menu_item(int i) {
-    const char *it[NMENU] = {d.follow ? "Stop following" : "Follow my cursor", d.stay ? "Wander again" : "Stay here", d.st == SLEEP ? "Wake up" : "Go to sleep", (int)K->dbl == CUTE ? "Do something cute" : "Belly rub", "Quit"};
+    const char *it[NMENU] = {d.follow ? "Stop following" : "Follow my cursor", d.stay ? "Wander again" : "Stay here", d.st == SLEEP ? "Wake up" : "Go to sleep", (int)K->dbl == CUTE ? "Do something cute" : "Belly rub", LEAVE};
     return it[i];
 }
-static int menu_pick(int m) {  // returns 1 for Quit
+static int menu_pick(int m) {  // returns 1 for the last item
     ui.last = now();
     if (m == 0) d.follow = !d.follow, d.stay = 0, d.attention = 3, go(IDLE, .1f);
     if (m == 1) { d.stay = !d.stay; d.follow = 0; go(d.stay ? SIT : IDLE, d.stay ? 8 : .5f); }

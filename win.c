@@ -47,7 +47,7 @@ static void platform_args(int *argc, char **argv) {
     if (!aware || !aware((HANDLE)-4)) SetProcessDPIAware();  // -4: per monitor, version 2
     wchar_t w[64]; char name[64]; DWORD n = sizeof w;
     if (!RegGetValueW(HKEY_CURRENT_USER, KEY, L"Pet", RRF_RT_REG_SZ, 0, w, &n) && WideCharToMultiByte(CP_UTF8, 0, w, -1, name, 64, 0, 0)) {
-        char pets[32][64]; int k = list_pets(pets, 32); for (int i = 0; i < k; i++) if (!strcmp(pets[i], name)) snprintf(petname, sizeof petname, "%s", name);
+        char pets[32][64]; int k = list_pets(pets, 32); for (int i = 0; i < k; i++) if (!strcmp(pets[i], name)) memcpy(petname, name, sizeof petname);
     }
     for (int i = 1; i < *argc; i++) if (!strcmp(argv[i], "--login")) { from_login = 1; for (int k = i--; k < *argc; k++) argv[k] = argv[k + 1]; --*argc; }
 }
@@ -86,12 +86,12 @@ static int popup(HMENU m) {
     int k = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, p.x, p.y, 0, win, 0); PostMessageW(win, WM_NULL, 0, 0);
     DestroyMenu(m); menu_open = 0; ui.last = now(); return k;
 }
+static void set_off(int on) { off = on; set_setting(L"Off", on); }
 static void pet_menu(void) {
     HMENU m = CreatePopupMenu(); wchar_t w[64];
     for (int i = 0; i < NMENU; i++) widen(menu_item(i), w, 64), AppendMenuW(m, MF_STRING, i + 1, w);
-    if (menu_pick(popup(m) - 1)) quitting = 1;
+    if (menu_pick(popup(m) - 1)) set_off(1);
 }
-static void set_off(int on) { off = on; set_setting(L"Off", on); }
 static void tray_menu(void) {
     HMENU m = CreatePopupMenu(); char pets[32][64]; int n = list_pets(pets, 32); wchar_t w[64];
     AppendMenuW(m, MF_STRING | (off ? 0 : MF_CHECKED), 1, L"Show my pet"); AppendMenuW(m, MF_SEPARATOR, 0, 0);

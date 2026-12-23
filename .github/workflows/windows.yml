@@ -23,7 +23,7 @@ jobs:
         run: |
           curl -fsSL -o mesa.7z https://github.com/pal1000/mesa-dist-win/releases/download/24.2.7/mesa3d-24.2.7-release-msvc.7z
           7z x -y -omesa mesa.7z x64 > /dev/null
-          cp -r dist/snoutling dist/test && cp mesa/x64/opengl32.dll mesa/x64/libgallium_wgl.dll dist/test/
+          cp -r dist/snoutling dist/test && cp mesa/x64/{opengl32,libgallium_wgl,libglapi,dxil}.dll dist/test/
       - name: Test
         shell: powershell
         run: ./tests/windows.ps1 -Dir "$PWD\dist\test"

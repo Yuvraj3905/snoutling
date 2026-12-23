@@ -28,7 +28,7 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 function Start-Pet($a, $log) { Start-Process $exe -ArgumentList $a -PassThru -RedirectStandardError "$out\$log.txt" }
 function Click($x, $y) { [void][U]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 300; [U]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 40; [U]::mouse_event(4,0,0,0,0) }
 
-$p = Start-Process $exe -ArgumentList '--selftest' -PassThru -Wait -RedirectStandardOutput "$out\selftest.txt"; Check ($p.ExitCode -eq 0) 'self-test'
+$p = Start-Process $exe -ArgumentList '--selftest' -PassThru -Wait -RedirectStandardOutput "$out\selftest.txt"; Check ($p.ExitCode -eq 0) "self-test (exit $($p.ExitCode))"; if ($p.ExitCode) { Get-Content "$out\selftest.txt"; exit 1 }
 foreach ($pet in 'rottweiler', 'maine-coon') { $p = Start-Process $exe -ArgumentList "--pet $pet --do sit --at 3 --shot `"$out\$pet.ppm`"" -PassThru -Wait -RedirectStandardError "$out\shot.txt"; Check ($p.ExitCode -eq 0) "render $pet" }
 
 $env:SNOUTLING_STATS = '1'
