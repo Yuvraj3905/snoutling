@@ -11,6 +11,7 @@ public static class U {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);
   [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("dwmapi.dll")] public static extern int DwmFlush();
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   public struct RECT { public int L, T, R, B; } public struct POINT { public int X, Y; }
 }
@@ -31,6 +32,7 @@ function Click($x, $y) { [void][U]::SetCursorPos($x, $y); Start-Sleep -Milliseco
 $p = Start-Process $exe -ArgumentList '--selftest' -PassThru -Wait -RedirectStandardOutput "$out\selftest.txt"; Check ($p.ExitCode -eq 0) "self-test (exit $($p.ExitCode))"; if ($p.ExitCode) { Get-Content "$out\selftest.txt"; exit 1 }
 foreach ($pet in 'rottweiler', 'maine-coon') { $p = Start-Process $exe -ArgumentList "--pet $pet --do sit --at 3 --shot `"$out\$pet.ppm`"" -PassThru -Wait -RedirectStandardError "$out\shot.txt"; Check ($p.ExitCode -eq 0) "render $pet" }
 
+$n = foreach ($i in 1..60) { $c = [Diagnostics.Stopwatch]::StartNew(); [void][U]::DwmFlush(); $c.Elapsed.TotalMilliseconds }; "INFO  this machine's own refresh without any pet: median $(($n | Sort-Object)[30]) ms"
 $env:SNOUTLING_STATS = '1'
 $a = Start-Pet '--pet maine-coon --do walk' 'walk'; Start-Sleep 3; $b1 = Box; Snap 'walk'; Start-Sleep 1; $b2 = Box
 Check ((Pet) -ne 0 -and [U]::IsWindowVisible((Pet))) 'window shows'

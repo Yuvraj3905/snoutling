@@ -192,7 +192,7 @@ static int platform_run(void) {
         double flushed = now();
         while ((left = end - now()) > .001)                       // also covers sessions where that returns at once
             if (MsgWaitForMultipleObjects(0, 0, 0, (DWORD)(left * 1000), QS_ALLINPUT) == WAIT_OBJECT_0) break;
-        if (stats) { double n = now(); if (ui.frame > 60) fprintf(stderr, "%d %.2f %.2f %.2f %d %d\n", (int)d.x, (drawn - t) * 1000, (n - prev) * 1000, (flushed - drawn) * 1000, want, refresh); prev = n; }
+        if (stats) { double n = now(); if (ui.frame > 60) fprintf(stderr, "%d %.2f %.2f %.2f %d %d\n", (int)d.x, (drawn - t) * 1000, (n - prev) * 1000, (flushed - drawn) * 1000, want, (int)refresh); prev = n; }
     }
     Shell_NotifyIconW(NIM_DELETE, &tray); return 0;
 }
