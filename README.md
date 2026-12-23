@@ -12,7 +12,7 @@ A realistic pet that lives on your Windows or Linux (X11) desktop: a Rottweiler,
     ./rottie                    # the Rottweiler
     ./rottie --pet maine-coon   # any name from the table under Pets; starting one pet replaces the other
 
-GNOME 46 users can add a paw to the top bar, see [Quick Settings toggle](#quick-settings-toggle-gnome-46).
+GNOME users can add a paw to the top bar, see [Quick Settings toggle](#quick-settings-toggle-gnome-46-to-51).
 
 ## Windows 10 and 11
 
@@ -56,13 +56,16 @@ add its rigged model to `assets:` in the Makefile, then in `bake.py` write a tab
 | River otter | `river-otter` | [grab3d.com](https://grab3d.com/models/animals/river-otter/) |
 | Maine Coon | `maine-coon` | [grab3d.com](https://grab3d.com/models/animals/maine-coon-cat/) |
 
-## Quick Settings toggle (GNOME 46)
+## Quick Settings toggle (GNOME 46 to 51)
 
     make install
-    # press Alt+F2, type r, Enter (X11), or log out and in
+    # log out and in (on X11, Alt+F2, r, Enter is enough)
     gnome-extensions enable rottie@desktop-pet
 
-The switch is called **Desktop Pet**; its arrow lists the installed pets. It remembers its state: left on, the pet starts at login. Remove with `gnome-extensions uninstall rottie@desktop-pet`.
+The switch is called **Desktop Pet**. Its arrow lists the installed pets: tick as many as you like. It remembers its state: left on, your pets start at login.
+A paw in the top bar shows whether they are out; it is dimmed while they are off. Remove with `gnome-extensions uninstall rottie@desktop-pet`.
+
+Tested on every version from 46 to 51 with `tests/extension.py` (needs Docker).
 
 ## License
 
