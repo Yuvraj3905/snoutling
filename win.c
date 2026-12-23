@@ -189,9 +189,10 @@ static int platform_run(void) {
         if (hidden) { hidden = 0; ShowWindow(win, SW_SHOWNOACTIVATE); }
         double drawn = now(); int want = pace(); double end = t + (want == 3 ? 1 / 12. : .6 * want / refresh), left;
         if (want < 3) for (int i = 0; i < want; i++) DwmFlush();  // waits for the next screen refresh
+        double flushed = now();
         while ((left = end - now()) > .001)                       // also covers sessions where that returns at once
             if (MsgWaitForMultipleObjects(0, 0, 0, (DWORD)(left * 1000), QS_ALLINPUT) == WAIT_OBJECT_0) break;
-        if (stats) { double n = now(); if (ui.frame > 60) fprintf(stderr, "%d %.2f %.2f\n", (int)d.x, (drawn - t) * 1000, (n - prev) * 1000); prev = n; }
+        if (stats) { double n = now(); if (ui.frame > 60) fprintf(stderr, "%d %.2f %.2f %.2f %d %d\n", (int)d.x, (drawn - t) * 1000, (n - prev) * 1000, (flushed - drawn) * 1000, want, refresh); prev = n; }
     }
     Shell_NotifyIconW(NIM_DELETE, &tray); return 0;
 }

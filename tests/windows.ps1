@@ -60,7 +60,7 @@ $e = Start-Pet '--do sleep' 'sleep'; Start-Sleep 2; Check ([U]::IsWindowVisible(
 $e.Refresh(); "INFO  private memory $([int]($e.PrivateMemorySize64 / 1MB)) MB, working set $([int]($e.WorkingSet64 / 1MB)) MB"
 [void][U]::PostMessage((Pet), 0x10, 0, 0); [void]$e.WaitForExit(3000); Check ($e.HasExited -and $e.ExitCode -eq 0) "closes cleanly (exited $($e.HasExited), code $($e.ExitCode))"
 foreach ($l in 'small', 'walk', 'sit') { foreach ($c in 1, 2) {
-  $n = @(Get-Content "$out\$l.txt" | Where-Object { $_ -match '^\S+ \S+ [\d.]+$' } | ForEach-Object { [double]($_.Split(' ')[$c]) } | Sort-Object)
+  $n = @(Get-Content "$out\$l.txt" | Where-Object { $_ -match '^\S+ [\d.]+ [\d.]+ ' } | ForEach-Object { [double]($_.Split(' ')[$c]) } | Sort-Object)
   if ($n.Count) { "INFO  $l $(('', 'drawing', 'whole frame')[$c]): median $($n[[int]($n.Count/2)]) ms of $($n.Count) frames" }
 } }
 if ($script:failed) { exit 1 }
