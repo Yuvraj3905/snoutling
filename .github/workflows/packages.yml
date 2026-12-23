@@ -1,6 +1,7 @@
 name: Packages
 on:
   push:
+    branches: ['**']
     tags: ['v*']
     paths: ['packaging/**', '.github/workflows/packages.yml']
   workflow_dispatch:
