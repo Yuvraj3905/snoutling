@@ -1,27 +1,46 @@
 # Snoutling
 
-A realistic pet that lives on your Windows or Linux (X11) desktop: a Rottweiler, golden retriever, dachshund, arctic wolf, snow leopard, jaguar, river otter or Maine Coon cat. One native program, no browser or Electron.
+Realistic pets that live on your Windows or Linux desktop. They wander about, climb onto your windows, play with each other, nap, and react when you pet, drag or throw them.
 
-![Rottweiler, golden retriever, dachshund, arctic wolf, snow leopard, jaguar, river otter and Maine Coon](docs/pets.png)
+![Pets walking along the screen and on top of windows](docs/demo.gif)
 
-## Linux
+- **Eight animals:** Rottweiler, golden retriever, dachshund, arctic wolf, snow leopard, jaguar, river otter and Maine Coon. Have one, or several at once.
+- **They use your windows:** they leap onto title bars, ride along when you move a window, and fall when you close it.
+- **They have moods:** they get tired and nap more at night, warm up to you the more you pet them, greet you when you come back, and sulk if you bother them too much.
+- **Light:** one small native program, no browser or Electron. About 45 MB of memory and 3% of one CPU core per pet on the author's laptop.
+- **Private:** no network access, no accounts, no tracking.
+
+![All eight pets](docs/pets.png)
+
+## Install
+
+Get the file for your system from the [latest release](https://github.com/Yuvraj3905/snoutling/releases/latest).
+
+**Windows 10 and 11:** unpack `snoutling-windows-x64.zip` and run `snoutling.exe`, keeping the `pets` folder next to it. The program is not signed, so Windows may say
+"Windows protected your PC"; click **More info**, then **Run anyway**. A paw appears in the system tray: click it to show or hide the pet, tick the pets you want,
+or start it with Windows. Windows 11 may tuck the paw behind the **^** arrow; drag it out to keep it in view. Needs a graphics driver with OpenGL 3.3.
+
+**Ubuntu 22.04+ and Debian 12+:** `sudo apt install ./snoutling_*_amd64.deb`, then start Snoutling from your applications.
+
+**Other Linux (64-bit Intel or AMD):** unpack `snoutling-linux-x64.tar.gz` and run `./install.sh` in it; `./install.sh --uninstall` removes it.
+Needs libX11, libXext, libXrandr, libXft, and Mesa or another driver with EGL and OpenGL ES 3.
+
+On GNOME, log out and in after installing, then run `gnome-extensions enable rottie@desktop-pet` for a [paw in the top bar](#quick-settings-toggle-gnome-46-to-51).
+
+## Build it yourself
+
+On Linux:
 
     sudo apt install build-essential pkg-config libx11-dev libxext-dev libxrandr-dev libxft-dev libegl-dev libgles-dev
     git clone https://github.com/Yuvraj3905/snoutling.git && cd snoutling
     make
     ./rottie                    # the Rottweiler
-    ./rottie --pet maine-coon   # any name from the table under Pets; starting one pet replaces the other
+    ./rottie --pet maine-coon   # any name from the table under Pets; starting one pet replaces the others,
+                                # unless you add --join
 
-GNOME users can add a paw to the top bar, see [Quick Settings toggle](#quick-settings-toggle-gnome-46-to-51).
+On Windows, with [MinGW-w64](https://www.mingw-w64.org/) (for example from MSYS2) in your PATH: `mingw32-make windows`.
 
-## Windows 10 and 11
-
-With [MinGW-w64](https://www.mingw-w64.org/) (for example from MSYS2) in your PATH:
-
-    mingw32-make windows
-
-Then run `snoutling.exe`, keeping the `pets` folder next to it. A paw appears in the system tray: click it to show or hide the pet, choose another one,
-or start it with Windows. Windows 11 may tuck the paw behind the **^** arrow; drag it out to keep it in view. Needs a graphics driver with OpenGL 3.3.
+`make package-docker` builds the Linux downloads into `dist/`, `mingw32-make package-windows` the Windows folder.
 
 ## Playing with it
 
@@ -30,12 +49,16 @@ or start it with Windows. Windows 11 may tuck the paw behind the **^** arrow; dr
 | Tap the head | Enjoys being petted |
 | Tap the body | A random trick. Dogs: jump, paw (not the dachshund), bow, spin, shake, sit. Cat: jump, stretch, groom, sit, stand up and paw the air. Wolf: jump, bow, shake, sit, howl. Snow leopard: jump, stretch, sit, pounce. Jaguar: jump, stretch, sit, roll over. Otter: jump, stretch, spin, sit, roll onto its back |
 | Double-tap | Dogs and jaguar: roll over for a belly rub. Otter: lies on its back with its paws on its chest. Cat: stands up and paws the air. Wolf: howls. Snow leopard: pounces |
-| Drag, then let go | Gets picked up, then falls or is thrown |
+| Drag, then let go | Gets picked up, then falls or is thrown. Drop it on a window and it stays there |
 | Right-click | Menu: follow cursor, stay, sleep, a trick, and quit (Linux) or hide (Windows) |
 
-Options: `--size 300` (height in pixels, default 230), `--do sleep` (start with an activity).
+Two pets that meet may sniff each other, play tag or nap side by side.
 
-`make check` runs the self-test; every push is also tested on a real Windows desktop.
+Options: `--join` (run next to the other pets), `--size 300` (height in pixels, default 230), `--do sleep` (start with an activity).
+
+`make check` runs the self-test: two simulated hours per pet. Every push is also tested on real Linux and Windows desktops with a real pointer.
+
+**Wayland:** windows and the pointer are hidden from programs there, so climbing, following and hiding behind full-screen apps need GNOME and the switch below. Everything else works without it.
 
 ## Pets
 
