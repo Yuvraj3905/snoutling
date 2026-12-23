@@ -194,6 +194,10 @@ static const char *platform_start(int shot) {
         EGLint id; eglGetConfigAttrib(ed, cf[i], EGL_NATIVE_VISUAL_ID, &id); XVisualInfo q = {.visualid = id}; int k; XVisualInfo *v = XGetVisualInfo(X, VisualIDMask, &q, &k);
         if (v) { if (v->depth == 32) cfg = cf[i], vi = *v; XFree(v); }
     }
+    if (!cfg && nc) {  // Mesa before 24 (Ubuntu 22.04, Debian 12) does not list transparent visuals, but draws to them
+        EGLint al = 0; for (int i = 0; i < nc && al < 8; i++) if (eglGetConfigAttrib(ed, cf[i], EGL_ALPHA_SIZE, &al) && al >= 8) cfg = cf[i];
+        if (cfg && !XMatchVisualInfo(X, DefaultScreen(X), 32, TrueColor, &vi)) cfg = 0;
+    }
     if (!cfg) return "no transparent OpenGL visual (is a compositor running?)";
     XSetWindowAttributes wa = {.override_redirect = 1, .colormap = XCreateColormap(X, root, vi.visual, AllocNone), .event_mask = ButtonPressMask | ButtonReleaseMask | Button1MotionMask};
     win = XCreateWindow(X, root, -W - 10, 0, W, H, 0, 32, InputOutput, vi.visual, CWOverrideRedirect | CWColormap | CWEventMask | CWBorderPixel | CWBackPixel, &wa);
