@@ -567,7 +567,7 @@ static Frame update(float dt) {
     d.social -= dt; d.sulk = fmaxf(d.sulk - dt, 0); d.fuss = fmaxf(d.fuss - dt / 5, 0); d.fond = clampf(d.fond - dt / 1e5f, .1f, 1);
     d.energy = clampf(d.energy + (d.st == SLEEP ? dt / 200 : d.st == RUN || d.st == JUMP || d.st == SPIN ? -dt / 150 : -dt / 1500), 0, 1);
     answer(); ground = floor_at(d.x);
-    if (d.st != HELD && (d.t > d.dur || (d.leap && d.st == IDLE) || (left_behind() && d.t > .4f && (d.st == IDLE || d.st == SIT || d.st == LIE)))) think();
+    if (d.st != HELD && (d.t > d.dur || (d.leap && d.st == IDLE) || (left_behind() && d.t > .4f && (d.st == IDLE || d.st == SIT || d.st == LIE || d.st == GROOM)))) think();
 
     switch (d.st) {
     case IDLE: d.tyaw = d.dir * 48; break;
@@ -790,7 +790,7 @@ static void look_around(double t) {
     if (t > minute_at) { if (minute_at) save_mood(); minute_at = t + 60; time_t c = time(0); struct tm *l = localtime(&c); if (l) hour = l->tm_hour; }
     if (d.perch) { int there = ledge_now(d.perch, &x, &y); ride(there, x, y); }
     if (t > ledge_at) { ledge_at = t + (d.perch || d.leap || d.vy || d.st == HELD ? .25 : 1); nledges = 0; read_ledges(); settle(); }
-    if (t > mate_at) { mate_at = t + .1; share((Mate){self, d.to, (int)d.x, (int)d.y, d.st, d.dir, d.want}); nmates = 0; read_mates(); }
+    if (t > mate_at) { mate_at = t + .1; share((Mate){self, d.to, (int)d.x, (int)d.y, d.st, d.dir, d.want}); int was = nmates; nmates = 0; read_mates(); if (chatty && nmates != was) fprintf(stderr, "mates %d\n", nmates); }
 }
 static int wants_cursor(void) { return ui.frame % 4 == 0 || d.st == HELD; }
 static void cursor_at(int x, int y) {
@@ -977,6 +977,7 @@ int main(int argc, char **argv) {
     else if (start == CUTE) act(start);
     else if (doing) go(start, !shot ? 6 : start == SHAKE || start == JUMP || start == SPIN || start == PAW || start == PET ? 3 : 1e3f);
     if (shot) return save_shot(shot, at);
+    if (join && !drop_in) { float lo, hi; bounds(&lo, &hi); d.x = frand(lo, hi); d.y = floor_at(d.x); }  // not on top of the others
     if (drop_in) d.y = areas[0].y + S, go(IDLE, 2);
     load_mood(); ui.last = now(); int code = platform_run(); save_mood(); return code;
 }

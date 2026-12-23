@@ -75,6 +75,7 @@ $e = Start-Pet '--do sleep' 'sleep'; Start-Sleep 2; Check ([U]::IsWindowVisible(
 $f = Start-Pet '--join --pet maine-coon --do sit' 'join'; Start-Sleep 3
 Check (-not $e.HasExited -and (Named 'maine-coon') -ne 0 -and (Named 'rottweiler') -ne 0) 'two pets run together'; Snap 'two'
 Check ((Get-ItemProperty HKCU:\Software\Snoutling).Pets -eq 'maine-coon;rottweiler;') 'both are remembered'
+(New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1  # other windows would cover it
 $form = New-Object Windows.Forms.Form; $form.Text = 'Ledge'; $form.StartPosition = 'Manual'; $form.SetBounds(150, 420, 700, 260); $form.TopMost = $true; $form.Show(); [Windows.Forms.Application]::DoEvents()
 $g = Start-Pet '--join --pet dachshund --do sit --drop' 'perch'
 foreach ($i in 1..25) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }
