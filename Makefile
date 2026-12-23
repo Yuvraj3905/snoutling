@@ -6,10 +6,11 @@ all: rottie
 rottie: rottie.c
 	$(CC) $(CFLAGS) -s -o $@ rottie.c $(LDLIBS)
 
-UV = uv run --with numpy --with scipy --with pillow --with meshoptimizer --with xatlas
+UV = uv run --with numpy --with scipy --with pillow --with meshoptimizer --with xatlas --with scikit-image
 pets: assets
 	$(UV) bake.py rottweiler
 	$(UV) bake.py maine-coon
+	$(UV) bake.py grumbo
 
 assets:
 	mkdir -p assets
