@@ -761,7 +761,7 @@ int main(int argc, char **argv) {
                 if (m == 2) { if (d.st == SLEEP) go(BOW, 2.2f); else go(SLEEP, 600); }
                 if (m == 3) act((int)K->dbl);
                 if (m == 4) { XCloseDisplay(X); return 0; }
-            } else if (e.type == SelectionClear) return 0;
+            } else if (e.type == SelectionClear) return 3;  // replaced by a newer copy, which is not the same as Quit
             else XRRUpdateConfiguration(&e);
         }
         double t = now();

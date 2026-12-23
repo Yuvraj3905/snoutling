@@ -33,8 +33,10 @@ export default class RottieExtension extends Extension {
         this._toggle.menu.connect('open-state-changed', (_menu, open) => open && this._refresh());
         this._refresh();
         this._indicator = new Indicator(gicon);
-        // a paw in the top bar while the pet is out
-        this._toggle.bind_property('checked', this._indicator.icon, 'visible', GObject.BindingFlags.SYNC_CREATE);
+        // The paw always shows, so the switch is easy to find; dimmed means off.
+        const dim = () => (this._indicator.icon.opacity = this._toggle.checked ? 255 : 110);
+        this._toggle.connect('notify::checked', dim);
+        dim();
         this._indicator.quickSettingsItems.push(this._toggle);
         Main.panel.statusArea.quickSettings.addExternalIndicator(this._indicator);
         if (!GLib.file_test(OFF, GLib.FileTest.EXISTS))
