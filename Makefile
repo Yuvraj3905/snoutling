@@ -8,14 +8,13 @@ rottie: rottie.c x11.c
 
 UV = uv run --with numpy --with scipy --with pillow --with meshoptimizer --with xatlas
 pets: assets
-	$(UV) bake.py rottweiler
-	$(UV) bake.py maine-coon
+	$(UV) bake.py
 
 assets:
 	mkdir -p assets
 	curl -fL -o assets/rottweiler-dog.glb https://mint.gg/free-3d-models/download/rottweiler-dog.glb
-	curl -fL -o assets/labrador-retriever-rigged.glb https://grab3d.com/dl/labrador-retriever-rigged/labrador-retriever-rigged.glb
-	curl -fL -o assets/maine-coon-cat-rigged.glb https://grab3d.com/dl/maine-coon-cat-rigged/maine-coon-cat-rigged.glb
+	for m in labrador-retriever maine-coon-cat arctic-wolf snow-leopard golden-retriever; do \
+	  curl -fL -o assets/$$m-rigged.glb https://grab3d.com/dl/$$m-rigged/$$m-rigged.glb || exit 1; done
 
 check: all
 	./rottie --selftest

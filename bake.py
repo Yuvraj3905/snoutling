@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Turn the CC0 source models into pets/*.pet files. Usage: bake.py [rottweiler] [maine-coon]
+"""Turn the CC0 source models into pets/*.pet files. Usage: bake.py [PET ...], all pets by default.
 Rerun only when a model, skeleton, posture or trait changes.
 
   uv run --with numpy --with scipy --with pillow --with meshoptimizer --with xatlas bake.py
 
-meshoptimizer (decimation) and xatlas (new texture layout) are only needed for the cat."""
+meshoptimizer (decimation) and xatlas (new texture layout) are not needed for the Rottweiler."""
 import io, json, struct, sys
 from pathlib import Path
 import numpy as np
@@ -16,6 +16,7 @@ from scipy.spatial.transform import Rotation as R, Slerp
 from PIL import Image, ImageDraw
 
 HERE = Path(__file__).parent
+GROUND = -.864
 
 # ---- these lists mirror the enums and the Traits struct in rottie.c; bump VERSION in both when they change
 VERSION = 1
@@ -77,6 +78,44 @@ CAT = dict(
         belly=dict(),
         groom=dict(legs(r=(0, .32, -52)), y=-.42, z=.08, pitch=-34, neck1=12, neck2=14, head=36, fl_up=.74, fl_fwd=.32, fl_foot=-125)))
 
+WOLF = dict(
+    traits=DOG["traits"] | dict(walk_speed=1.45, run_speed=5.8, head_height=1.5, head_radius=.42, breath_y=.05, breath_z=.1,
+                eye1_x=.089, eye1_y=.607, eye2_x=-.089, eye2_y=.607, eye_rx=.031, eye_ry=.022, eye_z=.93, nose_z=9, nose_y=9,
+                lid_r=.44, lid_g=.35, lid_b=.24, plain=1, strand=.25, sheen=.5, max_mip=3, nap_min=30, nap_max=90, double_tap=STATES.index("cute")),
+    wander=dict(walk=.42, run=.09, idle=.13, sit=.12, sniff=.08, shake=.05, bow=.04, lie=.05, cute=.03),
+    tricks=dict(jump=1, bow=1, shake=1, sit=.8, cute=1.5),
+    postures=DOG["postures"] | dict(
+        sit=dict(legs(r=(0, .52, -68)), y=-.72, z=.19, pitch=-40, chest=4, neck1=14, neck2=10, head=12, tail=60),
+        lie=dict(legs((0, .50, 0), (0, .36, -68), .06), y=-.63, pitch=-3, neck1=4, tail=30),
+        sleep=dict(legs((0, .50, 0), (0, .36, -68), .06), y=-.65, pitch=-1, chest=4, neck1=26, neck2=22, head=-26, nyaw=14, tail=30, eye=1),
+        bow=dict(legs((0, .34, 0), df=.06), y=-.02, z=-.12, pitch=25, chest=3, neck1=-18, neck2=-12, head=2, tail=15),
+        sniff=dict(y=-.08, z=-.03, pitch=9, chest=7, neck1=34, neck2=28, head=-16),
+        belly={}))
+
+GOLDEN = dict(
+    traits=DOG["traits"] | dict(walk_speed=1.25, run_speed=5.2, head_height=1.4, head_radius=.4, breath_y=-.1, breath_z=.15,
+                eye1_x=.0975, eye1_y=.582, eye2_x=-.0635, eye2_y=.582, eye_rx=.030, eye_ry=.018, eye_z=.93, nose_z=9, nose_y=9,
+                lid_r=.36, lid_g=.13, lid_b=.015, plain=1, strand=.25, sheen=.6, max_mip=3),
+    wander=DOG["wander"], tricks=DOG["tricks"],
+    postures=DOG["postures"] | dict(
+        lie=DOG["postures"]["lie"] | dict(rl_fwd=.39, rr_fwd=.39),
+        sleep=dict(legs((0, .58, -80), (0, .39, -72), .06), y=-.64, z=.02, pitch=-2, chest=14, neck1=34, neck2=32, head=-58, nyaw=16, tail=20, eye=1),
+        sniff=dict(y=-.08, pitch=13, chest=10, neck1=24, neck2=24, head=-8, tail=10),
+        belly=DOG["postures"]["belly"] | dict(pitch=6, sink=-.51, neck1=30, neck2=20, head=-16, tail=15)))
+
+LEOPARD = dict(
+    traits=CAT["traits"] | dict(walk_speed=1.15, run_speed=5.4, jump_speed=3.2, head_height=1.3, head_radius=.4, click_radius=1, breath_y=0, breath_z=.2,
+                eye1_x=.0385, eye1_y=.331, eye2_x=-.111, eye2_y=.331, eye_rx=.030, eye_ry=.017, eye_z=.95,
+                lid_r=.17, lid_g=.15, lid_b=.13),
+    wander=dict(walk=.34, run=.08, idle=.13, sit=.19, sniff=.05, bow=.06, lie=.11, cute=.04), tricks=dict(jump=1, bow=1, cute=1.5, sit=.8),
+    postures=CAT["postures"] | dict(
+        sit=dict(legs(r=(0, .46, -72)), y=-.60, z=.18, pitch=-33, neck1=6, neck2=10, head=14),
+        lie=dict(legs((0, .34, -78), (0, .34, -76), .04), y=-.50, z=.02, pitch=-3, neck1=3, tail=-10),
+        sleep=dict(legs((0, .34, -78), (0, .34, -76), .04), y=-.52, z=.02, pitch=0, chest=8, neck1=36, neck2=28, head=-40, nyaw=14, tail=-10, eye=1),
+        bow=dict(legs((0, .30, -70), df=.04), y=.02, z=-.10, pitch=19, chest=3, neck1=-16, neck2=-10, head=4, tail=10),
+        sniff=dict(y=-.05, pitch=9, chest=6, neck1=30, neck2=28, head=-10),
+        groom={}))  # lifting a paw that high tears the skin at the shoulder
+
 # ---------------------------------------------------------------- helpers
 def load(name):
     b = (HERE / "assets" / name).read_bytes()
@@ -98,8 +137,9 @@ def binds(j, acc):
     ibm = acc(j["skins"][0]["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1)
     return {i: np.linalg.inv(m) for i, m in zip(j["skins"][0]["joints"], ibm)}
 
-def retarget(j, acc, src, J, clip, nf, scale):
-    """Each bone's world rotation relative to its bind pose carries over. src: source joint name per bone."""
+def retarget(j, acc, src, J, clip, nf, scale, arm=None):
+    """Each bone's world rotation relative to its bind pose carries over. src: source joint name per bone.
+    arm: where our root sits relative to its source joint, if elsewhere."""
     nodes = j["nodes"]; par = {c: i for i, n in enumerate(nodes) for c in n.get("children", [])}
     idx = {n["name"]: i for i, n in enumerate(nodes)}; bind = binds(j, acc)
     an = next(a for a in j["animations"] if a["name"] == clip)
@@ -127,6 +167,7 @@ def retarget(j, acc, src, J, clip, nf, scale):
         q[:, b] = (delta[PARENT[b]].inv() * delta[b] if PARENT[b] >= 0 else delta[b]).as_quat()
     hip = world(idx[src[0]])[1]
     root = (hip - bind[idx[src[0]]][:3, 3]) * scale
+    if arm is not None: root = root + (delta[0].apply(arm) - arm) * scale
     return dur, q, root, delta
 
 def positions(J, delta, root):
@@ -135,8 +176,8 @@ def positions(J, delta, root):
         pos[b] = J[b] + root if PARENT[b] < 0 else pos[PARENT[b]] + delta[PARENT[b]].apply(J[b] - J[PARENT[b]])
     return pos
 
-def gait(j, acc, src, J, clip, scale):
-    dur, q, root, delta = retarget(j, acc, src, J, clip, 32, scale); root = root - root.mean(0)
+def gait(j, acc, src, J, clip, scale, arm=None):
+    dur, q, root, delta = retarget(j, acc, src, J, clip, 32, scale, arm); root = root - root.mean(0)
     # stride: the backwards speed of a planted paw is the ground speed of the gait
     pos, speeds = positions(J, delta, root), []
     for b in (14, 18, 22, 26):
@@ -155,7 +196,10 @@ def pad(uv_tris, S, *imgs):
     """Grow the UV islands outwards so the atlas background never bleeds in at small sizes."""
     mask = Image.new("L", (S, S)); pen = ImageDraw.Draw(mask)
     for tri in uv_tris * S: pen.polygon([tuple(q) for q in tri], fill=1)
-    near = distance_transform_edt(np.asarray(mask) == 0, return_distances=False, return_indices=True)
+    return spread(np.asarray(mask) == 0, *imgs)
+
+def spread(empty, *imgs):
+    near = distance_transform_edt(empty, return_distances=False, return_indices=True)
     return [i[tuple(near)] for i in imgs]
 
 def write(name, pet, V, N, U, F, w, J, clips, col, nrm):
@@ -228,14 +272,20 @@ def rottweiler():
     col, nrm = pad(U[F] % 1.0000001, S, col, nrm)
     write("rottweiler", DOG, V, N, U, F, w, J, clips, col, nrm)
 
-# ---------------------------------------------------------------- Maine Coon: already rigged, but 300k triangles
-def maine_coon():
+# ---------------------------------------------------------------- animals that come rigged, but with 300k triangles
+def limbs(front, rear):
+    return [n.format(s) for part in (front, rear) for s in "LR" for n in part.split()]
+
+def rigged(name, pet, scale, src, out=None, place={}, fold={}, center=0, ruff=False, tail={}, clips={}):
+    """src: source joint per bone, None where it has none. place: bone -> position in the source model, for bones without
+    a joint or better put elsewhere. fold: joint -> bone, where the nearest listed parent joint is not the right one.
+    center: sideways shift. tail: degrees to raise the tail, per gait. clips: our clip -> (source clip, frames, slowdown,
+    ground: "body" lowest point rests on it, "level" also all four paws, "jump" may leave it)."""
     import meshoptimizer as mo, xatlas
-    SCALE, GROUND = 2.0, -.864
-    j, acc, tex = load("maine-coon-cat-rigged.glb"); p = j["meshes"][0]["primitives"][0]; at = p["attributes"]
+    j, acc, tex = load(f"{name}-rigged.glb"); p = j["meshes"][0]["primitives"][0]; at = p["attributes"]
     P, U = acc(at["POSITION"]), acc(at["TEXCOORD_0"]); I = acc(p["indices"]).reshape(-1, 3).astype(int)
     names = [j["nodes"][i]["name"] for i in j["skins"][0]["joints"]]; bind = {j["nodes"][i]["name"]: m[:3, 3] for i, m in binds(j, acc).items()}
-    put = lambda x: np.asarray(x, float) * SCALE + (0, GROUND, 0)
+    put = lambda x: np.asarray(x, float) * scale + (center * scale, GROUND, 0)
 
     # decimate on the seamless surface; the result keeps a subset of the original points
     C, inv = np.unique(P, axis=0, return_inverse=True); inv = inv.ravel(); first = np.zeros(len(C), int); first[inv[::-1]] = np.arange(len(P))[::-1]
@@ -272,35 +322,60 @@ def maine_coon():
         pts.append(tri3[0] + u[ok][:, None] * (tri3[1] - tri3[0]) + v[ok][:, None] * (tri3[2] - tri3[0])); dst.append(np.c_[yy[ok], xx[ok]])
     pts, dst = np.concatenate(pts), np.concatenate(dst); _, near = tree.query(pts, k=3, workers=4)
     col = np.zeros((S, S, 3), "u1"); col[dst[:, 0], dst[:, 1]] = src_col[near].mean(1)
-    col, = pad(uv[F2], S, col); nrm = np.array([[[128, 128, 200]]], "u1")  # coat detail is in the colour
+    else: empty = np.ones((S, S), bool); empty[dst[:, 0], dst[:, 1]] = False; col, = spread(empty, col)
+    nrm = np.array([[[128, 128, 200]]], "u1")  # coat detail is in the colour
 
     # skeleton: its own joints, folded onto the common bone list
-    src = ["hips", "spine2", "chest", None, "neck2", "head", "ear.L_01", "ear.R_01", "tail1", "tail2", "tail3"]
-    for s in "LR": src += [f"frontUpr.{s}", f"frontLwr.{s}", f"frontHorselink.{s}", f"frontFoot.{s}"]
-    for s in "LR": src += [f"rearUpr.{s}", f"rearLwr.{s}", f"rearHorselink.{s}", f"rearFoot.{s}"]
-    src.append("tail4")
-    J = np.array([put(bind[s] if s else (0, .46, .33)) for s in src])
-    fold = {"root": 0, "spine_03": 1, "spine_07": 1, "spine_08": 1, "spine_04": 2, "tail_05": 27, "jaw": 5}
-    for s, o in (("L", 0), ("R", 4)): fold |= {f"clavicle.{s}": 2, f"frontToe.{s}": 14 + o, f"rearToe.{s}": 22 + o, f"ear.{s}": 6 + o // 4, f"ear.{s}_02": 6 + o // 4}
-    to = [src.index(x) if x in src else fold.get(x, 5 if x.startswith(("head", "jaw")) else None) for x in names]; assert None not in to
+    at_ = []
+    for b in range(NB): at_.append(place.get(b, bind[src[b]] if src[b] else at_[PARENT[b]] if b else None))
+    J = np.array([put(x) for x in at_]); arm = np.array(place[0]) - bind[src[0]] if 0 in place else None
+    up = {j["nodes"][c]["name"]: n["name"] for n in j["nodes"] for c in n.get("children", []) if "name" in n}
+    def bone(x): return fold[x] if x in fold else src.index(x) if x in src else bone(up[x]) if x in up else 0
+    to = [bone(x) for x in names]
     jn, wt = acc(at["JOINTS_0"])[first[used]].astype(int), acc(at["WEIGHTS_0"])[first[used]].astype(float)
     w = np.zeros((m, NB))
     for c in range(4): np.add.at(w, (np.arange(m), np.array(to)[jn[:, c]]), wt[:, c])
     w /= w.sum(1, keepdims=True)
-    s = ((V[:, 1] - .40) / .14).clip(0, 1); s = s * s * (3 - 2 * s) * ((V[:, 2] - .20) / .08).clip(0, 1)  # the ruff follows the extra neck bone
-    w[:, 3] += w[:, 2] * s; w[:, 2] *= 1 - s
+    if ruff:  # the cat's ruff follows the extra neck bone
+        s = ((V[:, 1] - .40) / .14).clip(0, 1); s = s * s * (3 - 2 * s) * ((V[:, 2] - .20) / .08).clip(0, 1)
+        w[:, 3] += w[:, 2] * s; w[:, 2] *= 1 - s
 
-    clips = {c: gait(j, acc, src, J, c, SCALE) for c in ("walk", "run")}
+    done = {c: gait(j, acc, src, J, c, scale, arm) for c in ("walk", "run")}
+    for c, a in tail.items(): q = done[c][2]; q[:, 8] = (R.from_euler("x", a, degrees=True) * R.from_quat(q[:, 8])).as_quat()
     Vs = put(V)
-    for out, clip, nf in (("sleep", "sleep", 32), ("cute", "act-cute", 160)):
-        dur, q, root, delta = retarget(j, acc, src, J, clip, nf, SCALE); pos = positions(J, delta, root)
-        low = np.full(nf, 9.0)  # rest the lowest point of the body on the ground
-        for f in range(nf):
-            y = sum(w[:, b] * (delta[b][f].apply(Vs - J[b])[:, 1] + pos[b][f, 1]) for b in range(NB)); low[f] = np.quantile(y, .002)
-        root[:, 1] += GROUND - low; print(" ", clip, "dur %.2f" % dur, "ground shift", np.round([low.min() - GROUND, low.max() - GROUND], 2))
-        clips[out] = dur, 1, q, root
-    write("maine-coon", CAT, Vs[vm], N[vm], uv, F2.astype(int), w[vm], J, clips, col, nrm)
+    for c, (clip, nf, slow, ground) in clips.items():
+        dur, q, root, delta = retarget(j, acc, src, J, clip, nf, scale, arm); pos = positions(J, delta, root)
+        height = lambda f: sum(w[:, b] * (delta[b][f].apply(Vs - J[b])[:, 1] + pos[b][f, 1]) for b in range(NB))
+        if ground == "level":  # tip the whole body until fore and hind paws stand equally high
+            fore, hind = (w[:, i] + w[:, i + 1] + w[:, i + 4] + w[:, i + 5] > .6 for i in (13, 21)); a = []
+            for f in range(nf): y = height(f); a.append(np.arctan2(y[fore].min() - y[hind].min(), J[14, 2] - J[22, 2]))
+            tip = R.from_rotvec(np.outer(a, (1, 0, 0))); q[:, 0] = (tip * delta[0]).as_quat(); delta = [tip * d for d in delta]; pos = positions(J, delta, root)
+        low = np.array([np.quantile(height(f), .002) for f in range(nf)])  # rest the lowest point of the body on the ground
+        root[:, 1] += GROUND - (low.min() if ground == "jump" else low); print(" ", clip, "dur %.2f" % dur, "ground shift", np.round([low.min() - GROUND, low.max() - GROUND], 2))
+        done[c] = dur * slow, 1, q, root
+    write(out or name, pet, Vs[vm], N[vm], uv, F2.astype(int), w[vm], J, done, col, nrm)
 
-PETS = {"rottweiler": rottweiler, "maine-coon": maine_coon}
+FRONT, REAR = "frontUpr.{0} frontLwr.{0} frontHorselink.{0} frontFoot.{0}", "rearUpr.{0} rearLwr.{0} rearHorselink.{0} rearFoot.{0}"
+RIGS = {
+    "maine-coon-cat": dict(
+        out="maine-coon", pet=CAT, scale=2.0, ruff=True, place={3: (0, .46, .33)}, fold=dict(spine_03=1, spine_07=1, spine_08=1, spine_04=2),
+        src=["hips", "spine2", "chest", None, "neck2", "head", "ear.L_01", "ear.R_01", "tail1", "tail2", "tail3", *limbs(FRONT, REAR), "tail4"],
+        clips=dict(sleep=("sleep", 32, 1, "body"), cute=("act-cute", 160, 1, "body"))),
+    "arctic-wolf": dict(
+        pet=WOLF, scale=1.5, center=.05, tail=dict(walk=-45, run=-75), place={0: (-.02, .77, -.37), 5: (-.05, .97, .57)},  # its hips joint is in mid-body
+        src=["hips", "spine2", "chest", "neck_01", "neck1", "head", None, None, "tail1", "tail2", "tail3",
+             *limbs("frontUpr.{0} frontLwr.{0} frontHorselink.{0} frontToe.{0}", REAR), "tail4"],
+        clips=dict(cute=("howl", 120, 1, "level"))),
+    "snow-leopard": dict(
+        pet=LEOPARD, scale=1.1, center=.19, fold=dict(spine_07=0),
+        src=["hips", "spine_06", "spine_03", "neck1", "neck2", "head", "head_04", "head_02", "tail_01", "tail1", "tail2",
+             "clavicle.L", "frontLwr.L", "frontHorselink.L", "frontFoot.L", "clavicle.R", "frontUpr.R", "frontHorselink.R", "frontFoot.R", *limbs("", REAR), "tail4"],
+        clips=dict(cute=("pounce", 60, 1.7, "jump"))),
+    "golden-retriever": dict(
+        pet=GOLDEN, scale=2.35, place={0: (0, .41, -.13)},
+        src=["hips", "spine1", "spine_04", "chest", "neck1", "head", "ear.L_01", "ear.R_01", "tail2", "tail3", "tail4",
+             *limbs(FRONT, "rearLeg.{0}_01 rearLwr.{0} rearHorselink.{0} rearFoot.{0}"), "tail_04"]),
+}
+PETS = {"rottweiler": rottweiler} | {r.get("out", k): (lambda k=k, r=r: rigged(k, **r)) for k, r in RIGS.items()}
 for name in sys.argv[1:] or PETS:
     print(name); PETS[name]()
