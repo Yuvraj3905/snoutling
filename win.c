@@ -2,10 +2,11 @@
 #define CLASS L"SnoutlingPet"
 #define KEY L"Software\\Snoutling"
 #define RUNKEY L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
-enum { MSG_REPLACED = WM_APP + 1, MSG_TRAY };
+enum { MSG_LEAVE = WM_APP + 1, MSG_TRAY, MSG_OFF, MSG_LIST };
 
 static HWND win; static HDC memdc; static void *pixels; static UINT msg_taskbar;
-static int quitting, off, from_login, menu_open;
+static int quitting, off, from_login, chosen, menu_open;
+static int leader, away;  // one pet's process also runs the tray icon; it only hides itself when that pet is switched off
 static NOTIFYICONDATAW tray;
 
 static void widen(const char *s, wchar_t *out, int n) { if (!MultiByteToWideChar(CP_UTF8, 0, s, -1, out, n)) *out = 0; }
@@ -42,13 +43,34 @@ static void set_at_login(int on) {
     if (!on) RegDeleteKeyValueW(HKEY_CURRENT_USER, RUNKEY, L"Snoutling");
     else { int n = _snwprintf(cmd, 1400, L"\"%ls\" --login", exe); if (n > 0 && n < 1400) RegSetKeyValueW(HKEY_CURRENT_USER, RUNKEY, L"Snoutling", REG_SZ, cmd, (n + 1) * sizeof *cmd); }
 }
+static HWND find_pet(const char *name) { wchar_t w[64]; widen(name, w, 64); return FindWindowW(CLASS, w); }
+static int saved_pets(char out[][64]) {  // the pets that were on last time and are still installed
+    wchar_t w[2100]; char all[2100], have[32][64]; DWORD n = sizeof w; int k = 0, m = list_pets(have, 32);
+    if (RegGetValueW(HKEY_CURRENT_USER, KEY, L"Pets", RRF_RT_REG_SZ, 0, w, &n) || !WideCharToMultiByte(CP_UTF8, 0, w, -1, all, sizeof all, 0, 0)) return 0;
+    for (char *t = strtok(all, ";"); t && k < 32; t = strtok(0, ";")) for (int i = 0; i < m; i++) if (!strcmp(have[i], t)) { memcpy(out[k++], have[i], 64); break; }
+    return k;
+}
+static int is_on(const char *name) { return !strcmp(name, petname) ? !away : find_pet(name) != 0; }
+static void save_pets(const char *add, const char *except) {  // the ones on screen now; an empty list keeps the last choice
+    char have[32][64], all[2100] = ""; wchar_t w[2100]; int m = list_pets(have, 32), l = 0;
+    for (int i = 0; i < m; i++) if ((is_on(have[i]) || (add && !strcmp(add, have[i]))) && (!except || strcmp(except, have[i]))) l += snprintf(all + l, sizeof all - l, "%s;", have[i]);
+    if (l) { widen(all, w, 2100); RegSetKeyValueW(HKEY_CURRENT_USER, KEY, L"Pets", REG_SZ, w, (wcslen(w) + 1) * sizeof *w); }
+}
+static void tell_others(UINT msg, WPARAM wp) { for (HWND o = 0; (o = FindWindowExW(0, o, CLASS, 0));) if (o != win) PostMessageW(o, msg, wp, 0); }
+static HWND find_leader(void) { for (HWND o = 0; (o = FindWindowExW(0, o, CLASS, 0));) if (GetPropW(o, L"Leader")) return o; return 0; }
+static void remember(const char *text) {
+    char k[80]; wchar_t key[80], w[80]; snprintf(k, sizeof k, "Mood %s", petname); widen(k, key, 80); widen(text, w, 80);
+    RegSetKeyValueW(HKEY_CURRENT_USER, KEY, key, REG_SZ, w, (wcslen(w) + 1) * sizeof *w);
+}
+static int recall(char *text, int n) {
+    char k[80]; wchar_t key[80], w[80]; DWORD z = sizeof w; snprintf(k, sizeof k, "Mood %s", petname); widen(k, key, 80);
+    return !RegGetValueW(HKEY_CURRENT_USER, KEY, key, RRF_RT_REG_SZ, 0, w, &z) && WideCharToMultiByte(CP_UTF8, 0, w, -1, text, n, 0, 0);
+}
 static void platform_args(int *argc, char **argv) {
     BOOL (WINAPI *aware)(HANDLE) = (void *)GetProcAddress(GetModuleHandleW(L"user32"), "SetProcessDpiAwarenessContext");
     if (!aware || !aware((HANDLE)-4)) SetProcessDPIAware();  // -4: per monitor, version 2
-    wchar_t w[64]; char name[64]; DWORD n = sizeof w;
-    if (!RegGetValueW(HKEY_CURRENT_USER, KEY, L"Pet", RRF_RT_REG_SZ, 0, w, &n) && WideCharToMultiByte(CP_UTF8, 0, w, -1, name, 64, 0, 0)) {
-        char pets[32][64]; int k = list_pets(pets, 32); for (int i = 0; i < k; i++) if (!strcmp(pets[i], name)) memcpy(petname, name, sizeof petname);
-    }
+    char list[32][64]; if (saved_pets(list)) snprintf(petname, sizeof petname, "%s", list[0]);
+    for (int i = 1; i < *argc; i++) if (!strcmp(argv[i], "--pet")) chosen = 1;
     for (int i = 1; i < *argc; i++) if (!strcmp(argv[i], "--login")) { from_login = 1; for (int k = i--; k < *argc; k++) argv[k] = argv[k + 1]; --*argc; }
 }
 static float screen_scale(void) { HDC dc = GetDC(0); int v = GetDeviceCaps(dc, LOGPIXELSY); ReleaseDC(0, dc); return v > 0 ? v / 96.f : 1; }
@@ -56,11 +78,10 @@ static void complain(const char *what) {
     HANDLE e = GetStdHandle(STD_ERROR_HANDLE); wchar_t w[300];
     if (e && e != INVALID_HANDLE_VALUE) fprintf(stderr, "snoutling: %s\n", what); else widen(what, w, 300), MessageBoxW(0, w, L"Snoutling", MB_ICONERROR);
 }
-static void switch_to(const char *pet) {  // the new copy asks this one to leave
+static void add_pet(const char *pet) {  // each pet is a process of its own
     wchar_t exe[1300], cmd[1500], w[64]; program_path(exe, 1300); widen(pet, w, 64);
-    RegSetKeyValueW(HKEY_CURRENT_USER, KEY, L"Pet", REG_SZ, w, (wcslen(w) + 1) * sizeof *w); set_setting(L"Off", 0);
     STARTUPINFOW si = {.cb = sizeof si}; PROCESS_INFORMATION pi;
-    _snwprintf(cmd, 1500, L"\"%ls\" --pet \"%ls\" --size %d", exe, w, (int)roundf(S * 1.733f / screen_scale())); cmd[1499] = 0;
+    _snwprintf(cmd, 1500, L"\"%ls\" --join --pet \"%ls\" --size %d", exe, w, (int)roundf(S * 1.733f / screen_scale())); cmd[1499] = 0;
     if (CreateProcessW(exe, cmd, 0, 0, 0, 0, 0, 0, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
 }
 
@@ -80,32 +101,72 @@ static int fullscreen_active(void) {
     QUERY_USER_NOTIFICATION_STATE s; return SHQueryUserNotificationState(&s) == S_OK && (s == QUNS_BUSY || s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE);
 }
 
+// ---- windows it can stand on
+static int window_rect(HWND w, Rect *r) {
+    RECT b; if (!IsWindowVisible(w) || IsIconic(w) || DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &b, sizeof b)) return 0;
+    *r = (Rect){b.left, b.top, b.right - b.left, b.bottom - b.top}; return r->w > 0 && r->h > 0;
+}
+static int ledge_now(unsigned long id, int *x, int *y) { Rect r; if (!window_rect((HWND)(UINT_PTR)id, &r)) return 0; *x = r.x; *y = r.y; return 1; }
+static BOOL CALLBACK see_window(HWND w, LPARAM p) {  // topmost first
+    Rect *r = (Rect *)p; int k = 0; while (k < 64 && r[k].w) k++;
+    DWORD hidden = 0; wchar_t c[32] = L""; LONG_PTR ex = GetWindowLongPtrW(w, GWL_EXSTYLE); if (k == 64) return FALSE;
+    if (ex & (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) || !GetWindowTextLengthW(w) || !window_rect(w, &r[k])) { r[k] = (Rect){0}; return TRUE; }
+    DwmGetWindowAttribute(w, DWMWA_CLOAKED, &hidden, sizeof hidden); GetClassNameW(w, c, 32);  // cloaked: on another virtual desktop
+    if (hidden || !wcscmp(c, L"Progman") || !wcscmp(c, L"WorkerW")) { r[k] = (Rect){0}; return TRUE; }
+    add_window(r, k, (unsigned long)(UINT_PTR)w); return TRUE;
+}
+static void read_ledges(void) { Rect r[65] = {0}; EnumWindows(see_window, (LPARAM)r); }
+// ---- the other pets describe themselves in window properties
+static const wchar_t *const facts[] = {L"P0", L"P1", L"P2", L"P3", L"P4", L"P5"};
+static void share(Mate m) { INT_PTR v[] = {m.to, m.x, m.y, m.st, m.dir, m.want}; for (int i = 0; i < 6; i++) SetPropW(win, facts[i], (HANDLE)v[i]); }
+static void read_mates(void) {
+    for (HWND o = 0; (o = FindWindowExW(0, o, CLASS, 0)) && nmates < 16;) {
+        INT_PTR v[6]; if (o == win || !IsWindowVisible(o)) continue;
+        for (int i = 0; i < 6; i++) v[i] = (INT_PTR)GetPropW(o, facts[i]);
+        mates[nmates++] = (Mate){(unsigned long)(UINT_PTR)o, v[0], v[1], v[2], v[3], v[4], v[5]};
+    }
+}
+
 // ---- menus
 static int popup(HMENU m) {
     POINT p; GetCursorPos(&p); menu_open = 1; SetForegroundWindow(win);  // without this the menu would not close on an outside click
     int k = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, p.x, p.y, 0, win, 0); PostMessageW(win, WM_NULL, 0, 0);
     DestroyMenu(m); menu_open = 0; ui.last = now(); return k;
 }
-static void set_off(int on) { off = on; set_setting(L"Off", on); }
+static void set_off(int on) { off = on; set_setting(L"Off", on); tell_others(MSG_OFF, on); }
+static void hide_me(void) {  // only this pet; the last one switches everything off instead, so the choice is kept
+    int others = 0; for (HWND o = 0; (o = FindWindowExW(0, o, CLASS, 0));) others += o != win && !GetPropW(o, L"Away");
+    if (!others) { HWND l = find_leader(); if (leader) set_off(1); else if (l) PostMessageW(l, MSG_OFF, 1, 1); return; }
+    if (leader) { away = 1; SetPropW(win, L"Away", (HANDLE)1); save_pets(0, petname); } else quitting = 1;
+}
 static void pet_menu(void) {
     HMENU m = CreatePopupMenu(); wchar_t w[64];
     for (int i = 0; i < NMENU; i++) widen(menu_item(i), w, 64), AppendMenuW(m, MF_STRING, i + 1, w);
-    if (menu_pick(popup(m) - 1)) set_off(1);
+    if (menu_pick(popup(m) - 1)) hide_me();
 }
 static void tray_menu(void) {
     HMENU m = CreatePopupMenu(); char pets[32][64]; int n = list_pets(pets, 32); wchar_t w[64];
-    AppendMenuW(m, MF_STRING | (off ? 0 : MF_CHECKED), 1, L"Show my pet"); AppendMenuW(m, MF_SEPARATOR, 0, 0);
+    AppendMenuW(m, MF_STRING | (off ? 0 : MF_CHECKED), 1, L"Show my pets"); AppendMenuW(m, MF_SEPARATOR, 0, 0);
     for (int i = 0; i < n; i++) {  // 'maine-coon' -> 'Maine Coon'
         char t[64]; memcpy(t, pets[i], sizeof t);
         for (char *c = t; *c; c++) { if (*c == '-') *c = ' '; if ((c == t || c[-1] == ' ') && *c >= 'a' && *c <= 'z') *c -= 32; }
-        widen(t, w, 64); AppendMenuW(m, MF_STRING, 100 + i, w); if (!strcmp(pets[i], petname)) CheckMenuRadioItem(m, 100, 100 + n, 100 + i, MF_BYCOMMAND);
+        widen(t, w, 64); AppendMenuW(m, MF_STRING | (is_on(pets[i]) ? MF_CHECKED : 0), 100 + i, w);
     }
     AppendMenuW(m, MF_SEPARATOR, 0, 0); AppendMenuW(m, MF_STRING | (at_login() ? MF_CHECKED : 0), 2, L"Start with Windows"); AppendMenuW(m, MF_STRING, 3, L"Quit");
     int k = popup(m);
     if (k == 1) set_off(!off);
     if (k == 2) set_at_login(!at_login());
-    if (k == 3) quitting = 1;
-    if (k >= 100 && k < 100 + n) { if (!strcmp(pets[k - 100], petname)) set_off(0); else switch_to(pets[k - 100]); }
+    if (k == 3) { save_pets(0, 0); tell_others(MSG_LEAVE, 0); quitting = 1; }
+    if (k >= 100 && k < 100 + n) {
+        const char *p = pets[k - 100]; int me = !strcmp(p, petname);
+        if (off && is_on(p)) set_off(0);
+        else if (is_on(p)) {
+            int others = 0; for (int i = 0; i < n; i++) others += i != k - 100 && is_on(pets[i]);
+            if (me || !others) { if (me) hide_me(); else set_off(1); }  // the last one stays chosen
+            else { save_pets(0, p); PostMessageW(find_pet(p), MSG_LEAVE, 0, 0); }
+        }
+        else { if (off) set_off(0); if (me) { away = 0; RemovePropW(win, L"Away"); save_pets(0, 0); } else { save_pets(p, 0); add_pet(p); } }
+    }
 }
 
 // ---- window
@@ -119,10 +180,12 @@ static LRESULT CALLBACK wndproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CAPTURECHANGED: if (ui.held) { ui.down = -9; pointer_up(0, 0); } return 0;  // interrupted: drop it, and do not count a tap
     case WM_RBUTTONUP: if (!menu_open) pet_menu(); return 0;
     case WM_DISPLAYCHANGE: case WM_SETTINGCHANGE: areas_changed(); return 0;
-    case WM_CLOSE: case MSG_REPLACED: quitting = 1; if (menu_open) EndMenu(); return 0;
+    case MSG_OFF: if (lp) set_off(wp); else off = wp; return 0;
+    case MSG_LIST: save_pets(0, 0); return 0;
+    case WM_CLOSE: case MSG_LEAVE: quitting = 1; if (menu_open) EndMenu(); return 0;
     case MSG_TRAY: if ((lp == WM_LBUTTONUP || lp == WM_RBUTTONUP) && !menu_open) tray_menu(); return 0;
     }
-    if (msg_taskbar && msg == msg_taskbar) Shell_NotifyIconW(NIM_ADD, &tray);  // the taskbar restarted
+    if (leader && msg_taskbar && msg == msg_taskbar) Shell_NotifyIconW(NIM_ADD, &tray);  // the taskbar restarted
     return DefWindowProcW(w, msg, wp, lp);
 }
 static const char *gl_start(HINSTANCE in) {  // drawing happens off screen, so any window can own the context
@@ -140,27 +203,34 @@ static const char *gl_start(HINSTANCE in) {  // drawing happens off screen, so a
 #undef X
     return 0;
 }
+static void lead(void) {
+    HINSTANCE in = GetModuleHandleW(0); leader = 1; SetPropW(win, L"Leader", (HANDLE)1);
+    msg_taskbar = RegisterWindowMessageW(L"TaskbarCreated");
+    tray = (NOTIFYICONDATAW){.cbSize = sizeof tray, .hWnd = win, .uID = 1, .uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP, .uCallbackMessage = MSG_TRAY, .szTip = L"Snoutling desktop pet"};
+    tray.hIcon = LoadImageW(in, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0);
+    if (!tray.hIcon) tray.hIcon = LoadIconW(0, (LPCWSTR)IDI_APPLICATION);
+    Shell_NotifyIconW(NIM_ADD, &tray);
+}
 static const char *platform_start(int shot) {
     HINSTANCE in = GetModuleHandleW(0);
     WNDCLASSW c = {.lpfnWndProc = wndproc, .hInstance = in, .lpszClassName = CLASS, .hCursor = LoadCursorW(0, (LPCWSTR)IDC_HAND)}, g = {.lpfnWndProc = DefWindowProcW, .hInstance = in, .lpszClassName = CLASS L"GL"};
     RegisterClassW(&c); RegisterClassW(&g);
     const char *bad = gl_start(in); if (bad || shot) return bad;
-    for (HWND o; (o = FindWindowW(CLASS, 0));) {  // a new copy replaces a running one
-        DWORD id = 0; GetWindowThreadProcessId(o, &id); HANDLE h = OpenProcess(SYNCHRONIZE, 0, id); PostMessageW(o, MSG_REPLACED, 0, 0);
+    HWND o; wchar_t title[64]; widen(petname, title, 64);
+    while ((o = FindWindowW(CLASS, join ? title : 0))) {  // take the place of every running pet, or only of the same one
+        DWORD id = 0; GetWindowThreadProcessId(o, &id); HANDLE h = OpenProcess(SYNCHRONIZE, 0, id); PostMessageW(o, MSG_LEAVE, 0, 0);
         DWORD r = h ? WaitForSingleObject(h, 3000) : WAIT_FAILED; if (h) CloseHandle(h);
         if (r != WAIT_OBJECT_0) return "another copy is running and does not respond";
     }
-    if (from_login) off = setting(L"Off", 0); else set_off(0);
-    win = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, CLASS, L"Snoutling", WS_POPUP, 0, 0, W, H, 0, 0, in, 0);
+    if (from_login || join) off = setting(L"Off", 0); else set_off(0);
+    win = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, CLASS, title, WS_POPUP, 0, 0, W, H, 0, 0, in, 0);
     BITMAPINFO bi = {.bmiHeader = {.biSize = sizeof(BITMAPINFOHEADER), .biWidth = W, .biHeight = H, .biPlanes = 1, .biBitCount = 32}};
     memdc = CreateCompatibleDC(0); HBITMAP b = CreateDIBSection(memdc, &bi, DIB_RGB_COLORS, &pixels, 0, 0);
     if (!win || !b || !SelectObject(memdc, b)) return "cannot create the window";
-    target_init();
-    msg_taskbar = RegisterWindowMessageW(L"TaskbarCreated");
-    tray = (NOTIFYICONDATAW){.cbSize = sizeof tray, .hWnd = win, .uID = 1, .uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP, .uCallbackMessage = MSG_TRAY, .szTip = L"Snoutling desktop pet"};
-    tray.hIcon = LoadImageW(in, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0);
-    if (!tray.hIcon) tray.hIcon = LoadIconW(0, (LPCWSTR)IDI_APPLICATION);
-    Shell_NotifyIconW(NIM_ADD, &tray); return 0;
+    self = (unsigned long)(UINT_PTR)win; target_init(); if (!find_leader()) lead(); else PostMessageW(find_leader(), MSG_LIST, 0, 0);
+    if (!join && !chosen) { char list[32][64]; int n = saved_pets(list); for (int i = 0; i < n; i++) if (strcmp(list[i], petname)) add_pet(list[i]); }
+    else if (!join) save_pets(petname, 0);
+    return 0;
 }
 static void present(void) {  // position and picture change together, so there is no wobble
     int x, y; window_pos(&x, &y); target_read(GL_BGRA, pixels);
@@ -179,11 +249,11 @@ static int platform_run(void) {
     while (!quitting) {
         MSG m; while (PeekMessageW(&m, 0, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
         double t = now();
-        if (t > check) { check = t + 1; full = fullscreen_active(); if (!hidden) SetWindowPos(win, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
-        int hide = off || full;
+        if (t > check) { check = t + 1; full = fullscreen_active(); if (!leader && !find_leader() && FindWindowW(CLASS, 0) == win) lead(); if (!hidden) SetWindowPos(win, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+        int hide = off || full || away;
         if (hide) {
             if (!hidden) ShowWindow(win, SW_HIDE);
-            hidden = 1; ui.last = now(); MsgWaitForMultipleObjects(0, 0, 0, off ? INFINITE : 1000, QS_ALLINPUT); continue;
+            hidden = 1; ui.last = now(); MsgWaitForMultipleObjects(0, 0, 0, leader && off ? INFINITE : 1000, QS_ALLINPUT); continue;
         }
         POINT p; if (GetCursorPos(&p)) { if (wants_cursor()) cursor_at(p.x, p.y); click_through(p); }
         tick(); present();
@@ -195,5 +265,7 @@ static int platform_run(void) {
             if (MsgWaitForMultipleObjects(0, 0, 0, (DWORD)(left * 1000), QS_ALLINPUT) == WAIT_OBJECT_0) break;
         if (stats) { double n = now(); if (ui.frame > 60) fprintf(stderr, "%d %.2f %.2f %.2f %d %d\n", (int)d.x, (drawn - t) * 1000, (n - prev) * 1000, (flushed - drawn) * 1000, want, (int)refresh); prev = n; }
     }
-    Shell_NotifyIconW(NIM_DELETE, &tray); return 0;
+    if (leader) Shell_NotifyIconW(NIM_DELETE, &tray);
+    else { HWND l = find_leader(); DestroyWindow(win); if (l && !off) PostMessageW(l, MSG_LIST, 0, 0); }
+    return 0;
 }

@@ -38,12 +38,12 @@ static void platform_args(int *argc, char **argv) { (void)argc; (void)argv; }
 static float screen_scale(void) { return 1; }
 static void complain(const char *what) { fprintf(stderr, "rottie: %s\n", what); }
 
-static Display *X; static Window root, win; static Atom a_active, a_state, a_full, a_wa;
+static Display *X; static Window root, win; static Atom a_active, a_state, a_full, a_wa, a_hidden, a_list, a_desk, a_curdesk, a_type, a_deskwin, a_dock, a_frame, a_gtkframe, a_mate, a_leave, a_pet[32]; static int npets;
 static int xerr(Display *x, XErrorEvent *e) { (void)x; (void)e; return 0; }  // windows we inspect may vanish at any time
 
 static unsigned char *prop(Window w, Atom a, Atom type, unsigned long *n) {  // a list of longs, or 0
     Atom t; int f; unsigned long rest; unsigned char *p = 0; *n = 0;
-    if (XGetWindowProperty(X, w, a, 0, 64, 0, type, &t, &f, n, &rest, &p) != Success) { *n = 0; return 0; }
+    if (XGetWindowProperty(X, w, a, 0, 256, 0, type, &t, &f, n, &rest, &p) != Success) { *n = 0; return 0; }
     if (t != type || f != 32 || !*n) { if (p) XFree(p); *n = 0; return 0; }
     return p;
 }
@@ -64,6 +64,50 @@ static int fullscreen_active(void) {
     if (a) XFree(a);
     return r;
 }
+// ---- windows it can stand on
+static int window_rect(Window w, Rect *r) {  // as seen on screen: with its title bar, without its shadow
+    XWindowAttributes a = {0}; Window c; int x, y; unsigned long n;
+    if (!XGetWindowAttributes(X, w, &a) || a.map_state != IsViewable || !XTranslateCoordinates(X, w, root, 0, 0, &x, &y, &c)) return 0;
+    *r = (Rect){x, y, a.width, a.height};
+    long *g = (long *)prop(w, a_gtkframe, XA_CARDINAL, &n), *f = 0;
+    if (g && n == 4) *r = (Rect){x + g[0], y + g[2], a.width - g[0] - g[1], a.height - g[2] - g[3]};
+    else if ((f = (long *)prop(w, a_frame, XA_CARDINAL, &n)) && n == 4) *r = (Rect){x - f[0], y - f[2], a.width + f[0] + f[1], a.height + f[2] + f[3]};
+    if (g) XFree(g);
+    if (f) XFree(f);
+    return 1;
+}
+static int has(Window w, Atom list, Atom one, Atom two) { unsigned long n; int h = 0; Atom *a = (Atom *)prop(w, list, XA_ATOM, &n); for (unsigned long i = 0; i < n; i++) h |= a[i] == one || a[i] == two; if (a) XFree(a); return h; }
+static long number(Window w, Atom a) { unsigned long n; long *p = (long *)prop(w, a, XA_CARDINAL, &n), v = p ? *p : -1; if (p) XFree(p); return v; }
+static int ledge_now(unsigned long id, int *x, int *y) { Rect r; if (!window_rect(id, &r)) return 0; *x = r.x; *y = r.y; return 1; }
+static void read_ledges(void) {
+    unsigned long n; Window *l = (Window *)prop(root, a_list, XA_WINDOW, &n); Rect r[64]; int k = 0; long desk = number(root, a_curdesk);
+    for (unsigned long i = n; i-- > 0 && k < 64;) {  // the topmost window comes last
+        long on = number(l[i], a_desk);
+        if ((on >= 0 && on != 0xffffffffL && desk >= 0 && on != desk) || has(l[i], a_state, a_hidden, a_hidden) || has(l[i], a_type, a_deskwin, a_dock) || !window_rect(l[i], &r[k])) continue;
+        add_window(r, k, l[i]); k++;
+    }
+    if (l) XFree(l);
+}
+// ---- the other pets: each owns a selection named after it and describes itself in a property
+static void share(Mate m) { long v[7] = {m.to, m.x, m.y, m.st, m.dir, m.want, 0}; XChangeProperty(X, win, a_mate, XA_CARDINAL, 32, PropModeReplace, (unsigned char *)v, 7); }
+static void read_mates(void) {
+    static Window known[32]; static double at; double t = now(); unsigned long n;
+    if (t > at) { at = t + 1; for (int i = 0; i < npets; i++) known[i] = XGetSelectionOwner(X, a_pet[i]); }
+    for (int i = 0; i < npets; i++) {
+        if (!known[i] || known[i] == win || nmates >= 16) continue;
+        long *v = (long *)prop(known[i], a_mate, XA_CARDINAL, &n);
+        if (v && n == 7) mates[nmates++] = (Mate){known[i], (unsigned)v[0], (int)v[1], (int)v[2], (int)v[3], (int)v[4], (int)v[5]};
+        if (v) XFree(v);
+    }
+}
+static FILE *mood_file(const char *mode) {
+    const char *c = getenv("XDG_CONFIG_HOME"), *h = getenv("HOME"); char p[4400];
+    if (c && *c) snprintf(p, sizeof p, "%s/snoutling-mood-%s", c, petname); else snprintf(p, sizeof p, "%s/.config/snoutling-mood-%s", h ? h : "", petname);
+    return fopen(p, mode);
+}
+static void remember(const char *text) { FILE *f = mood_file("w"); if (f) { fprintf(f, "%s\n", text); fclose(f); } }
+static int recall(char *text, int n) { FILE *f = mood_file("r"); if (!f) return 0; int ok = fgets(text, n, f) != 0; fclose(f); return ok; }
+
 static void shape_input(void) {  // only the pet itself catches clicks; everything around it passes through
     XRectangle r[NCAP]; for (int i = 0; i < NCAP; i++) { float x, y, R; hit_square(i, &x, &y, &R); r[i] = (XRectangle){x - R, y - R, 2 * R, 2 * R}; }
     XShapeCombineRectangles(X, win, ShapeInput, 0, 0, r, NCAP, ShapeSet, Unsorted);
@@ -104,6 +148,11 @@ static const char *platform_start(int shot) {
     XSetErrorHandler(xerr); root = DefaultRootWindow(X);
     a_active = XInternAtom(X, "_NET_ACTIVE_WINDOW", 0); a_state = XInternAtom(X, "_NET_WM_STATE", 0); a_full = XInternAtom(X, "_NET_WM_STATE_FULLSCREEN", 0);
     a_wa = XInternAtom(X, "_GTK_WORKAREAS_D0", 0);
+    a_hidden = XInternAtom(X, "_NET_WM_STATE_HIDDEN", 0); a_list = XInternAtom(X, "_NET_CLIENT_LIST_STACKING", 0); a_desk = XInternAtom(X, "_NET_WM_DESKTOP", 0); a_curdesk = XInternAtom(X, "_NET_CURRENT_DESKTOP", 0);
+    a_type = XInternAtom(X, "_NET_WM_WINDOW_TYPE", 0); a_deskwin = XInternAtom(X, "_NET_WM_WINDOW_TYPE_DESKTOP", 0); a_dock = XInternAtom(X, "_NET_WM_WINDOW_TYPE_DOCK", 0);
+    a_frame = XInternAtom(X, "_NET_FRAME_EXTENTS", 0); a_gtkframe = XInternAtom(X, "_GTK_FRAME_EXTENTS", 0); a_mate = XInternAtom(X, "_SNOUTLING", 0); a_leave = XInternAtom(X, "_SNOUTLING_LEAVE", 0);
+    char pets[32][64], name[100]; npets = list_pets(pets, 32); int me = 0;
+    for (int i = 0; i < npets; i++) { snprintf(name, sizeof name, "_SNOUTLING_PET_%s", pets[i]); a_pet[i] = XInternAtom(X, name, 0); if (!strcmp(pets[i], petname)) me = i; }
 
     ed = eglGetDisplay((EGLNativeDisplayType)X); eglInitialize(ed, 0, 0); eglBindAPI(EGL_OPENGL_ES_API);
     EGLint ca[] = {EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 16, EGL_SAMPLES, 4, EGL_NONE};
@@ -113,10 +162,13 @@ static const char *platform_start(int shot) {
         if (v) { if (v->depth == 32) cfg = cf[i], vi = *v; XFree(v); }
     }
     if (!cfg) return "no transparent OpenGL visual (is a compositor running?)";
-    Atom one = XInternAtom(X, "_ROTTIE_RUNNING", 0);
     XSetWindowAttributes wa = {.override_redirect = 1, .colormap = XCreateColormap(X, root, vi.visual, AllocNone), .event_mask = ButtonPressMask | ButtonReleaseMask | Button1MotionMask};
     win = XCreateWindow(X, root, -W - 10, 0, W, H, 0, 32, InputOutput, vi.visual, CWOverrideRedirect | CWColormap | CWEventMask | CWBorderPixel | CWBackPixel, &wa);
-    XStoreName(X, win, "Rottie"); if (!shot) XSetSelectionOwner(X, one, win, CurrentTime);  // a new copy replaces a running one
+    XStoreName(X, win, "Rottie"); self = win;
+    if (!shot && !join) for (int i = 0; i < npets; i++) {  // take the place of every running pet
+        Window o = XGetSelectionOwner(X, a_pet[i]); XEvent e = {.xclient = {.type = ClientMessage, .window = o, .message_type = a_leave, .format = 32}}; if (o) XSendEvent(X, o, 0, 0, &e);
+    }
+    if (!shot) XSetSelectionOwner(X, a_pet[me], win, CurrentTime);  // or only of a running copy of the same pet
     EGLint cx[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE}; EGLContext ctx = eglCreateContext(ed, cfg, 0, cx);
     sf = eglCreateWindowSurface(ed, cfg, win, 0);
     if (!eglMakeCurrent(ed, sf, sf, ctx)) return "cannot start OpenGL ES 3";
@@ -135,7 +187,7 @@ static int platform_run(void) {
             else if (e.type == MotionNotify) pointer_move(e.xmotion.x_root, e.xmotion.y_root);
             else if (e.type == ButtonRelease && e.xbutton.button == 1) pointer_up(e.xbutton.x_root, e.xbutton.y_root);
             else if (e.type == ButtonPress && e.xbutton.button == 3) { if (menu_pick(menu(e.xbutton.x_root, e.xbutton.y_root))) { XCloseDisplay(X); return 0; } }
-            else if (e.type == SelectionClear) return 3;  // replaced by a newer copy, which is not the same as Quit
+            else if (e.type == SelectionClear || (e.type == ClientMessage && e.xclient.message_type == a_leave)) return 3;  // replaced by a newer copy, which is not the same as Quit
             else XRRUpdateConfiguration(&e);
         }
         double t = now();

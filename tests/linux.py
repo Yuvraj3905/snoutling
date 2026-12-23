@@ -7,7 +7,7 @@ STATES = "idle walk run sit lie sleep bow paw shake sniff jump spin belly pet he
 SW, SH = 1600, 900
 
 def screen(n):
-    srv = ["Xvfb", f":{n}", "-screen", "0", f"{SW}x{SH}x24"] if shutil.which("Xvfb") else ["Xephyr", f":{n}", "-screen", f"{SW}x{SH}", "-no-host-grab"]
+    srv = ["Xvfb", f":{n}", "-screen", "0", f"{SW}x{SH}x24", "-noreset"] if shutil.which("Xvfb") else ["Xephyr", f":{n}", "-screen", f"{SW}x{SH}", "-no-host-grab"]
     x, env = sp.Popen(srv, stdout=sp.DEVNULL, stderr=sp.DEVNULL), dict(os.environ, DISPLAY=f":{n}")
     for _ in range(100):
         if sp.run(["xwininfo", "-root"], env=env, capture_output=True).returncode == 0: return x, env
