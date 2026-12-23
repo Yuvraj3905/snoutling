@@ -1,0 +1,7 @@
+{
+  "uuid": "rottie@desktop-pet",
+  "name": "Desktop Pet",
+  "description": "Quick Settings switch and picker for the desktop pet.",
+  "shell-version": ["46"],
+  "url": ""
+}

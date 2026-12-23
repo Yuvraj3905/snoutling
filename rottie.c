@@ -1,0 +1,785 @@
+// Desktop pets for X11: a skinned 3D animal in a small transparent window that wanders the screen.
+// Everything specific to one animal lives in pets/NAME.pet, written by bake.py.
+#define _GNU_SOURCE
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+#include <X11/Xatom.h>
+#include <X11/Xft/Xft.h>
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <X11/extensions/Xrandr.h>
+#include <X11/extensions/shape.h>
+#include <assert.h>
+#include <dirent.h>
+#include <fcntl.h>
+#include <math.h>
+#include <poll.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#define NB 28
+#define LEGS_END 27
+#define VERSION 1
+#define GROUND (-.864f)
+#define RAD(d) ((d) * .0174532925f)
+enum { ROOT, SPINE, CHEST, NECK1, NECK2, HEAD, EARL, EARR, TAIL1, TAIL2, TAIL3, FL, FR = FL + 4, RL = FR + 4, RR = RL + 4, TAIL4 = LEGS_END };
+
+// ---------------------------------------------------------------- math
+typedef struct { float x, y, z; } V3;
+typedef struct { float x, y, z, w; } Q;
+static V3 v3(float x, float y, float z) { return (V3){x, y, z}; }
+static V3 add(V3 a, V3 b) { return v3(a.x + b.x, a.y + b.y, a.z + b.z); }
+static V3 sub(V3 a, V3 b) { return v3(a.x - b.x, a.y - b.y, a.z - b.z); }
+static V3 mul(V3 a, float s) { return v3(a.x * s, a.y * s, a.z * s); }
+static float dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+static V3 cross(V3 a, V3 b) { return v3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x); }
+static float len(V3 a) { return sqrtf(dot(a, a)); }
+static V3 norm(V3 a) { return mul(a, 1 / (len(a) + 1e-9f)); }
+static float clampf(float x, float a, float b) { return x < a ? a : x > b ? b : x; }
+static float smooth(float a, float b, float x) { x = clampf((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }
+static float frand(float a, float b) { return a + (b - a) * (rand() / (float)RAND_MAX); }
+static Q qmul(Q a, Q b) {
+    return (Q){a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+               a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w, a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z};
+}
+static Q qinv(Q a) { return (Q){-a.x, -a.y, -a.z, a.w}; }
+static Q qnorm(Q a) { float l = 1 / sqrtf(a.x * a.x + a.y * a.y + a.z * a.z + a.w * a.w); return (Q){a.x * l, a.y * l, a.z * l, a.w * l}; }
+static V3 rot(Q q, V3 v) { V3 u = v3(q.x, q.y, q.z), t = mul(cross(u, v), 2); return add(add(v, mul(t, q.w)), cross(u, t)); }
+static Q rx(float d) { d = RAD(d) / 2; return (Q){sinf(d), 0, 0, cosf(d)}; }
+static Q ry(float d) { d = RAD(d) / 2; return (Q){0, sinf(d), 0, cosf(d)}; }
+static Q rz(float d) { d = RAD(d) / 2; return (Q){0, 0, sinf(d), cosf(d)}; }
+static Q arc(V3 a, V3 b) { a = norm(a); b = norm(b); V3 c = cross(a, b); return qnorm((Q){c.x, c.y, c.z, 1.0001f + dot(a, b)}); }
+static Q nlerp(Q a, Q b, float t) {
+    if (a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0) b = (Q){-b.x, -b.y, -b.z, -b.w};
+    return qnorm((Q){a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t});
+}
+
+// ---------------------------------------------------------------- pet file (order mirrors the lists in bake.py)
+enum { IDLE, WALK, RUN, SIT, LIE, SLEEP, BOW, PAW, SHAKE, SNIFF, JUMP, SPIN, BELLY, PET, HELD, GROOM, CUTE, NSTATE };
+static const char *names[] = {"idle", "walk", "run", "sit", "lie", "sleep", "bow", "paw", "shake", "sniff", "jump", "spin", "belly", "pet", "held", "groom", "cute"};
+// Posture: a few numbers, solved with leg IK. Per leg: toe up, toe forward, foot pitch, toe curl. Model units and degrees.
+enum { RY, RZ, PITCH, SPN, CHS, NK1, NK2, HD, TILT, NYAW, ROLL, SINK, TAILP, LFL, LFR = LFL + 4, LRL = LFR + 4, LRR = LRL + 4, EYE = LRR + 4, NP };
+typedef float Post[NP];
+enum { P_SIT, P_LIE, P_SLEEP, P_BOW, P_SNIFF, P_CROUCH, P_AIR, P_HELD, P_BELLY, P_GROOM, NPOST };
+enum { C_WALK, C_RUN, C_SLEEP, C_CUTE, NCLIP };
+typedef struct {
+    float walkv, runv, jumpv, headh, headr, capr, breath[2], lazy, eyes[4], eyer[3], nose[2], lid[3], plain, strand, sheen, maxmip;
+    float sit_lie, lie_sleep, napmin, napmax, dbl;
+    float wander[NSTATE], tricks[NSTATE];
+    Post post[NPOST];
+} Traits;
+#define NTRAIT 30
+_Static_assert(sizeof(Traits) == 4 * (NTRAIT + 2 * NSTATE + NPOST * NP), "Traits layout");
+typedef struct { char magic[4]; int version, size, nvert, nidx, nb, ntrait, nstate, npost, nnum, ncol, nnrm; } Header;
+typedef struct { int nf; float dur, speed; const Q *q; const V3 *root; float *lift; } Clip;
+
+static const Header *H0;
+static const Traits *K;
+static const Post STAND;
+static const void *verts, *idx;
+static const unsigned char *texcol, *texnrm;
+static int parent[NB];
+static V3 J[NB];
+static Clip clips[NCLIP];
+
+typedef struct { Q q[NB]; V3 root; } Pose;  // rotations relative to parent, bind pose = identity
+static void fk(const Pose *p, Q *D, V3 *P) {
+    for (int b = 0; b < NB; b++) {
+        int k = parent[b];
+        D[b] = k < 0 ? p->q[b] : qmul(D[k], p->q[b]);
+        P[b] = k < 0 ? add(J[b], p->root) : add(P[k], rot(D[k], sub(J[b], J[k])));
+    }
+}
+static Pose clip_at(const Clip *c, float phase) {
+    float f = (phase - floorf(phase)) * c->nf, t = f - floorf(f);
+    int a = (int)f % c->nf, b = (a + 1) % c->nf;
+    Pose p;
+    for (int i = 0; i < NB; i++) p.q[i] = nlerp(c->q[a * NB + i], c->q[b * NB + i], t);
+    p.root = add(mul(c->root[a], 1 - t), mul(c->root[b], t));
+    if (c->lift) p.root.y += c->lift[a] * (1 - t) + c->lift[b] * t;
+    return p;
+}
+static void mix_pose(Pose *p, const Pose *a, float k) {
+    for (int i = 0; i < NB; i++) p->q[i] = nlerp(p->q[i], a->q[i], k);
+    p->root = add(mul(p->root, 1 - k), mul(a->root, k));
+}
+static const char *load_pet(const char *path) {  // returns what is wrong with the file, or 0
+    int fd = open(path, O_RDONLY | O_CLOEXEC); struct stat st;
+    if (fd < 0) return "no such pet file";
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size < (off_t)sizeof(Header) || st.st_size > 1 << 28) { close(fd); return "not a pet file"; }
+    const unsigned char *m = mmap(0, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0), *p = m, *end; close(fd);
+    if (m == MAP_FAILED) return "cannot read the file";
+    const Header *h = (const Header *)m; const char *bad = 0; end = m + st.st_size;
+#define NEED(cond, msg) if (!(cond)) { bad = msg; goto out; }
+#define GET(dst, n) do { NEED((size_t)(n) <= (size_t)(end - p), "file is truncated"); dst = (const void *)p; p += (n); } while (0)
+    const Header *skip; GET(skip, sizeof *h); (void)skip;
+    NEED(!memcmp(h->magic, "PET1", 4), "not a pet file");
+    NEED(h->version == VERSION, "made for another version of this program; run bake.py again");
+    NEED(h->size == st.st_size, "file is truncated");
+    NEED(h->nb == NB && h->ntrait == NTRAIT && h->nstate == NSTATE && h->npost == NPOST && h->nnum == NP, "layout does not match this program; run bake.py again");
+    NEED(h->nvert > 0 && h->nvert < 65536 && h->nidx > 0 && h->nidx < 3000000 && h->nidx % 3 == 0 && h->ncol > 0 && h->ncol <= 4096 && h->nnrm > 0 && h->nnrm <= 4096, "file is damaged");
+    const Traits *k; GET(k, sizeof *k);
+    const int *par; const V3 *joints; GET(par, sizeof parent); GET(joints, sizeof J);
+    for (int b = 0; b < NB; b++) NEED(b ? par[b] >= 0 && par[b] < b : par[b] == -1, "file is damaged");
+    Clip c[NCLIP];
+    for (int i = 0; i < NCLIP; i++) {
+        const int *n; GET(n, 12); c[i] = (Clip){n[0], ((const float *)n)[1], ((const float *)n)[2], 0, 0, 0};
+        NEED(n[0] >= (i < C_SLEEP) && n[0] <= 1000 && c[i].dur > 0 && c[i].speed > 0, "file is damaged");
+        GET(c[i].q, n[0] * NB * sizeof(Q)); GET(c[i].root, n[0] * sizeof(V3));
+    }
+    const unsigned char *v, *ix, *tc, *tn;
+    GET(v, h->nvert * 32); GET(ix, (h->nidx * 2 + 3) & ~3); GET(tc, h->ncol * h->ncol * 3); GET(tn, h->nnrm * h->nnrm * 3);
+    for (int i = 0; i < h->nvert; i++) for (int j = 24; j < 28; j++) NEED(v[i * 32 + j] < NB, "file is damaged");
+    for (int i = 0; i < h->nidx; i++) NEED(((const unsigned short *)ix)[i] < h->nvert, "file is damaged");
+    if (H0) munmap((void *)H0, H0->size);
+    H0 = h; K = k; verts = v; idx = ix; texcol = tc; texnrm = tn;
+    memcpy(parent, par, sizeof parent); memcpy(J, joints, sizeof J);
+    for (int i = 0; i < NCLIP; i++) free(clips[i].lift);
+    memcpy(clips, c, sizeof c);
+    for (int g = C_WALK; g <= C_RUN; g++) {  // how far each frame must rise to put its lowest paw on the ground
+        float *lift = malloc(clips[g].nf * sizeof *lift);
+        for (int f = 0; f < clips[g].nf; f++) {
+            Q D[NB]; V3 P[NB]; Pose q = clip_at(&clips[g], (float)f / clips[g].nf); fk(&q, D, P); lift[f] = -9;
+            for (int l = FL; l < LEGS_END; l += 4) lift[f] = fmaxf(lift[f], J[l + 3].y - P[l + 3].y);
+            if (g == C_RUN) lift[f] = fmaxf(lift[f], -.02f);  // walking always has a paw down, running has a flight phase
+        }
+        clips[g].lift = lift;
+    }
+    return 0;
+out:
+    munmap((void *)m, st.st_size); return bad;
+}
+static const char *pet_path(const char *name, char *out, size_t n) {  // pets/ sits beside the program
+    char exe[4000]; ssize_t l = readlink("/proc/self/exe", exe, sizeof exe - 1); exe[l < 0 ? 0 : l] = 0;
+    char *slash = strrchr(exe, '/'); if (slash) *slash = 0;
+    snprintf(out, n, "%s/pets/%s%s", exe, name, *name ? ".pet" : ""); return out;
+}
+
+static Pose solve(const float *p) {
+    Pose o; Q D[NB]; V3 P[NB];
+    for (int b = 0; b < NB; b++) o.q[b] = (Q){0, 0, 0, 1};
+    o.root = v3(0, p[RY], p[RZ]);
+    o.q[ROOT] = rx(p[PITCH]); o.q[SPINE] = rx(p[SPN]); o.q[CHEST] = rx(p[CHS]);
+    o.q[NECK1] = qmul(ry(p[NYAW] * .4f), rx(p[NK1])); o.q[NECK2] = qmul(ry(p[NYAW] * .4f), rx(p[NK2]));
+    o.q[HEAD] = qmul(ry(p[NYAW] * .2f), qmul(rz(p[TILT]), rx(p[HD])));
+    o.q[TAIL1] = rx(p[TAILP] * .7f); o.q[TAIL2] = rx(p[TAILP] * .3f);
+    fk(&o, D, P);
+    for (int l = 0; l < 4; l++) {
+        int b = FL + l * 4; const float *f = p + LFL + l * 4;
+        V3 a = sub(J[b + 1], J[b]), c = sub(J[b + 2], J[b + 1]);
+        Q foot = rx(f[2]);
+        V3 T = sub(add(J[b + 3], v3(0, f[0], f[1])), rot(foot, sub(J[b + 3], J[b + 2])));
+        V3 d = sub(T, P[b]); float la = len(a), lc = len(c), r = clampf(len(d), fabsf(la - lc) + .02f, (la + lc) * .999f);
+        V3 u = norm(d), hint = rot(arc(add(a, c), d), a);  // bend the way the leg bends at rest
+        hint = norm(sub(hint, mul(u, dot(hint, u))));
+        float k = (la * la - lc * lc + r * r) / (2 * r), h = sqrtf(fmaxf(la * la - k * k, 0));
+        V3 knee = add(mul(u, k), mul(hint, h));
+        Q A = arc(a, knee), C = arc(c, sub(mul(u, r), knee)), up = D[parent[b]];
+        o.q[b] = qmul(qinv(up), A); o.q[b + 1] = qmul(qinv(A), C); o.q[b + 2] = qmul(qinv(C), foot);
+        o.q[b + 3] = qmul(qinv(foot), rx(f[3]));
+    }
+    return o;
+}
+
+// ---------------------------------------------------------------- renderer
+static const char *VS_DOG = "#version 300 es\n"
+"layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec2 uv; layout(location=3) in uvec4 j; layout(location=4) in vec4 w;\n"
+"uniform vec4 B[84]; uniform mat4 M, VP; uniform float breath; uniform vec2 lung; uniform float floor_;\n"
+"out vec3 wp, wn, rp; out vec2 tc;\n"
+"void main(){ vec4 r0=vec4(0),r1=vec4(0),r2=vec4(0);\n"
+" for(int i=0;i<4;i++){ int k=int(j[i])*3; r0+=B[k]*w[i]; r1+=B[k+1]*w[i]; r2+=B[k+2]*w[i]; }\n"
+" vec3 q=p, a0=(p-vec3(0,lung))*vec3(1.,2.2,2.); float c=exp(-dot(a0,a0));\n"
+" q+=n*(breath*c); vec4 h=vec4(q,1);\n"
+" vec4 a=M*vec4(dot(r0,h),dot(r1,h),dot(r2,h),1); a.y=max(a.y,floor_); wp=a.xyz;\n"
+" wn=mat3(M)*vec3(dot(r0.xyz,n),dot(r1.xyz,n),dot(r2.xyz,n)); rp=p; tc=uv; gl_Position=VP*a; }\n";
+static const char *FS_DOG = "#version 300 es\n"
+"precision highp float; in vec3 wp, wn, rp; in vec2 tc; out vec4 o;\n"
+"uniform sampler2D col, nrm; uniform vec3 eye; uniform float blink, plain, strand, sheen; uniform vec4 eyes; uniform vec3 eyer, lidc; uniform vec2 nosep;\n"
+"float hash(vec3 p){ p=fract(p*.3183099+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }\n"
+"float noise(vec3 x){ vec3 i=floor(x),f=fract(x); f=f*f*(3.-2.*f);\n"
+" return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),\n"
+"  mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z); }\n"
+"float ggx(vec3 N,vec3 V,vec3 L,float r){ vec3 H=normalize(V+L); float a=r*r,d=max(dot(N,H),0.); d=d*d*(a*a-1.)+1.;\n"
+" float f=.04+.96*pow(clamp(1.-dot(V,H),0.,1.),5.); return a*a/(3.14159*d*d)*f*.25/max(.1,max(dot(N,L),dot(N,V))); }\n"
+"void main(){ vec3 V=normalize(eye-wp), G=wn/max(length(wn),1e-4), N=G;\n"
+" vec3 nm=texture(nrm,tc).xyz; vec2 b=nm.xy*2.-1.; float rough=nm.z;\n"
+" vec3 dx=dFdx(wp),dy=dFdy(wp); vec2 tx=dFdx(tc),ty=dFdy(tc);\n"                  // tangent frame from derivatives
+" vec3 p1=cross(dy,G),p2=cross(G,dx); vec3 T=p1*tx.x+p2*ty.x,Bt=p1*tx.y+p2*ty.y; float m=inversesqrt(max(max(dot(T,T),dot(Bt,Bt)),1e-20));\n"
+" N=G*sqrt(max(1.-dot(b,b),.05))+(T*b.x-Bt*b.y)*m*.9; N/=max(length(N),1e-4);\n"
+" if(!gl_FrontFacing&&plain<.5){ o=vec4(.03,.028,.027,1); return; }\n"  // inner faces, only seen in tight skin folds
+" vec3 c=pow(texture(col,tc).rgb,vec3(2.2));\n"
+" float tan_=smoothstep(.02,.16,c.r-c.b); vec3 dog=mix(c*vec3(.30,.255,.235),c*vec3(.95,.86,.78),tan_); c=mix(dog,c*.80,plain);\n"  // black-and-rust coats: blacker blacks, richer rust
+" vec2 e=(rp.xy-(rp.x*2.>eyes.x+eyes.z?eyes.xy:eyes.zw))/eyer.xy; float inEye=step(eyer.z,rp.z)*(1.-smoothstep(.8,1.05,length(e)));\n"
+" float nose=smoothstep(nosep.x,nosep.x+.015,rp.z)*smoothstep(nosep.y,nosep.y+.02,rp.y);\n"
+" float skin=max(inEye*(1.-blink),nose); c*=1.+.8*plain*inEye*(1.-blink);\n"
+// short coat: strands stretched along the lie of the hair (back along the body, down the legs)
+" float leg=smoothstep(-.25,-.45,rp.y); vec3 s=mix(vec3(120,95,14),vec3(120,14,120),leg); float f=noise(rp*s)*.6+noise(rp*s*2.1)*.4;\n"
+" c*=mix(1.+(f-.5)*.56*strand,1.,skin); N=normalize(N+(f-.5)*.35*strand*(1.-skin)*normalize(mix(vec3(0,1,0),V,.2)));\n"
+" float lid=step(1.-2.*blink,e.y)*inEye*step(.01,blink); c=mix(c,lidc,lid);\n"
+" rough=mix(clamp(rough*.5+.18+.18*f,.3,.8),.12,inEye*(1.-lid)); rough=mix(rough,.34,nose);\n"
+" vec3 K=normalize(vec3(-.45,.85,.65)),F=normalize(vec3(.8,.25,.55)),R=normalize(vec3(.35,.55,-.9));\n"
+" vec3 Kc=vec3(3.3,3.15,2.95),Fc=vec3(.55,.62,.75),Rc=vec3(1.9,2.1,2.4);\n"
+" float up=N.y*.5+.5, ao=mix(.45,1.,smoothstep(-.9,-.1,wp.y))*mix(.55,1.,up);\n"
+" vec3 amb=mix(vec3(.30,.27,.25),vec3(.62,.70,.82),up)*ao;\n"
+" float wrap=.18; vec3 dif=Kc*max((dot(N,K)+wrap)/(1.+wrap),0.)+Fc*max(dot(N,F),0.)+Rc*max(dot(N,R),0.)*.5;\n"
+" vec3 l=c*(dif*.42+amb);\n"
+" vec3 sp=Kc*ggx(N,V,K,rough)*max(dot(N,K),0.)+Fc*ggx(N,V,F,rough)*max(dot(N,F),0.)+Rc*ggx(N,V,R,rough)*max(dot(N,R),0.);\n"
+" l+=min(sp,vec3(mix(.22,3.,skin)));\n"
+" float fr=pow(clamp(1.-dot(N,V),0.,1.),4.); l+=sheen*fr*mix(.03,.15,up)*vec3(.75,.85,1.)*ao*(.6+.8*f);\n"   // coat sheen
+" l+=pow(max(dot(reflect(-V,G),normalize(vec3(-.3,.8,.6))),0.),90.)*1.6*inEye*(1.-lid);\n"         // catchlight
+" l=l*(1.+l*.12)/(1.+l*.55); o=vec4(pow(l*1.12,vec3(1./2.2)),1);\n"
+"}\n";
+static const char *VS_SH = "#version 300 es\nlayout(location=0) in vec2 p; uniform mat4 VP; out vec2 g; uniform float gy; void main(){ g=p*vec2(1.5,1.1); gl_Position=VP*vec4(g.x,gy,g.y,1); }\n";
+static const char *FS_SH = "#version 300 es\nprecision highp float; in vec2 g; out vec4 o; uniform vec4 blob[8]; uniform float fade;\n"
+"void main(){ float a=1.; for(int i=0;i<8;i++){ vec2 d=(g-blob[i].xy)*vec2(1,1.25)/blob[i].z; a*=1.-blob[i].w*exp(-dot(d,d)); }\n"
+" float edge=smoothstep(1.45,1.1,abs(g.x))*smoothstep(1.05,.7,abs(g.y)); o=vec4(0,0,0,(1.-a)*fade*edge); }\n";
+
+static int W, H;
+static float S;  // pixels per model unit
+static GLuint prog, shprog, vao, shvao; static int nidx;
+static GLint uB, uM, uVP, uBreath, uEye, uBlink, sVP, sGy, sBlob, sFade;
+static const float CAMD = 10, CAMP = 7;  // camera distance and downward pitch
+
+static GLuint compile(const char *vs, const char *fs) {
+    GLuint p = glCreateProgram(); const char *src[2] = {vs, fs};
+    for (int i = 0; i < 2; i++) {
+        GLuint s = glCreateShader(i ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER); GLint ok; char log[2000];
+        glShaderSource(s, 1, &src[i], 0); glCompileShader(s); glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+        if (!ok) { glGetShaderInfoLog(s, sizeof log, 0, log); fprintf(stderr, "shader: %s\n", log); exit(1); }
+        glAttachShader(p, s);
+    }
+    glLinkProgram(p); return p;
+}
+static void gl_init(void) {
+    prog = compile(VS_DOG, FS_DOG); shprog = compile(VS_SH, FS_SH);
+#define U(v, p, n) v = glGetUniformLocation(p, n)
+    U(uB, prog, "B"); U(uM, prog, "M"); U(uVP, prog, "VP"); U(uBreath, prog, "breath"); U(uEye, prog, "eye"); U(uBlink, prog, "blink");
+    U(sVP, shprog, "VP"); U(sGy, shprog, "gy"); U(sBlob, shprog, "blob"); U(sFade, shprog, "fade");
+    GLuint b[3], t[2]; glGenBuffers(3, b); glGenTextures(2, t);
+    glGenVertexArrays(1, &vao); glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, b[0]); glBufferData(GL_ARRAY_BUFFER, H0->nvert * 32, verts, GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, b[1]); glBufferData(GL_ELEMENT_ARRAY_BUFFER, H0->nidx * 2, idx, GL_STATIC_DRAW);
+    for (int i = 0; i < 5; i++) glEnableVertexAttribArray(i);
+    glVertexAttribPointer(0, 3, GL_FLOAT, 0, 32, (void *)0); glVertexAttribPointer(1, 3, GL_BYTE, 1, 32, (void *)12);
+    glVertexAttribPointer(2, 2, GL_FLOAT, 0, 32, (void *)16); glVertexAttribIPointer(3, 4, GL_UNSIGNED_BYTE, 32, (void *)24);
+    glVertexAttribPointer(4, 4, GL_UNSIGNED_BYTE, 1, 32, (void *)28);
+    static const float quad[] = {-1, -1, 1, -1, -1, 1, 1, 1};
+    glGenVertexArrays(1, &shvao); glBindVertexArray(shvao);
+    glBindBuffer(GL_ARRAY_BUFFER, b[2]); glBufferData(GL_ARRAY_BUFFER, sizeof quad, quad, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0); glVertexAttribPointer(0, 2, GL_FLOAT, 0, 0, 0);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    for (int i = 0; i < 2; i++) {
+        glActiveTexture(GL_TEXTURE0 + i); glBindTexture(GL_TEXTURE_2D, t[i]);
+        int n = i ? H0->nnrm : H0->ncol;
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, n, n, 0, GL_RGB, GL_UNSIGNED_BYTE, i ? texnrm : texcol);
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, (int)K->maxmip);
+    }
+    glUseProgram(prog); glUniform1i(glGetUniformLocation(prog, "col"), 0); glUniform1i(glGetUniformLocation(prog, "nrm"), 1);
+#define L(n) glGetUniformLocation(prog, n)
+    glUniform2fv(L("lung"), 1, K->breath); glUniform4fv(L("eyes"), 1, K->eyes); glUniform3fv(L("eyer"), 1, K->eyer); glUniform3fv(L("lidc"), 1, K->lid); glUniform2fv(L("nosep"), 1, K->nose);
+    glUniform1f(L("floor_"), K->plain ? GROUND : -9);  // long fur flattens against the floor
+    glUniform1f(L("plain"), K->plain); glUniform1f(L("strand"), K->strand); glUniform1f(L("sheen"), K->sheen);
+    nidx = H0->nidx;
+    glClearColor(0, 0, 0, 0);
+}
+
+typedef struct { Pose pose; float yaw, height, roll, sink, breath, blink, shadow; } Frame;
+static float VPm[16];
+static V3 wpos[NB];  // joints in world space, for clicks and the input region
+static float groundpx(void) { return .22f * S; }  // ground line above the window's bottom edge
+static V3 project(V3 p) {                          // -> window pixels
+    float c[4]; for (int i = 0; i < 4; i++) c[i] = VPm[i] * p.x + VPm[4 + i] * p.y + VPm[8 + i] * p.z + VPm[12 + i];
+    return v3((c[0] / c[3] * .5f + .5f) * W, (.5f - c[1] / c[3] * .5f) * H, 0);
+}
+static void draw(const Frame *f) {
+    Q D[NB]; V3 P[NB]; fk(&f->pose, D, P);
+    float B[NB * 12];
+    for (int b = 0; b < NB; b++) {
+        V3 X = rot(D[b], v3(1, 0, 0)), Y = rot(D[b], v3(0, 1, 0)), Z = rot(D[b], v3(0, 0, 1)), t = sub(P[b], rot(D[b], J[b]));
+        float m[12] = {X.x, Y.x, Z.x, t.x, X.y, Y.y, Z.y, t.y, X.z, Y.z, Z.z, t.z}; memcpy(B + b * 12, m, sizeof m);
+    }
+    Q o = qmul(ry(f->yaw), rz(f->roll)); V3 X = rot(o, v3(1, 0, 0)), Y = rot(o, v3(0, 1, 0)), Z = rot(o, v3(0, 0, 1));
+    V3 t = v3(0, f->height + f->sink, 0);
+    float M[16] = {X.x, X.y, X.z, 0, Y.x, Y.y, Y.z, 0, Z.x, Z.y, Z.z, 0, t.x, t.y, t.z, 1};
+    for (int b = 0; b < NB; b++) wpos[b] = add(rot(o, P[b]), t);
+    // view: pitch about the ground point, then a perspective that keeps S pixels per unit at depth 0
+    float c = cosf(RAD(CAMP)), s = sinf(RAD(CAMP)), sx = 2 * S / W, sy = 2 * S / H, y0 = -1 + 2 * groundpx() / H;
+    float R[3][4] = {{1, 0, 0, 0}, {0, c, -s, -c * GROUND}, {0, s, c, -s * GROUND}};
+    for (int i = 0; i < 4; i++) {
+        float vz = -R[2][i] / CAMD + (i == 3), z = -.18f * R[2][i];
+        VPm[i * 4] = sx * R[0][i]; VPm[i * 4 + 1] = sy * R[1][i] + y0 * vz; VPm[i * 4 + 2] = z; VPm[i * 4 + 3] = vz;
+    }
+    glViewport(0, 0, W, H); glDepthMask(1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (f->shadow > .01f) {
+        float bl[32]; int n = 0;
+        for (int l = 0; l < 4; l++) { V3 q = wpos[FL + l * 4 + 3]; float h = clampf(1 - (q.y - GROUND - .06f) * 2.5f, 0, 1); float m[4] = {q.x, q.z, .13f * K->capr, .62f * h}; memcpy(bl + 4 * n++, m, 16); }
+        int mid[4] = {ROOT, SPINE, CHEST, HEAD};
+        for (int i = 0; i < 4; i++) { V3 q = wpos[mid[i]]; float h = clampf(1.25f - (q.y - GROUND) * .85f, .0f, .8f); float m[4] = {q.x, q.z, (i == 3 ? .26f : .36f) * K->capr, h * (i == 3 ? .7f : 1) + (i < 3 ? .10f : 0)}; memcpy(bl + 4 * n++, m, 16); }
+        glDisable(GL_DEPTH_TEST); glUseProgram(shprog); glBindVertexArray(shvao);
+        glUniformMatrix4fv(sVP, 1, 0, VPm); glUniform1f(sGy, GROUND); glUniform4fv(sBlob, 8, bl); glUniform1f(sFade, f->shadow);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+    glEnable(GL_DEPTH_TEST); glUseProgram(prog); glBindVertexArray(vao);
+    glUniform4fv(uB, NB * 3, B); glUniformMatrix4fv(uM, 1, 0, M); glUniformMatrix4fv(uVP, 1, 0, VPm);
+    glUniform1f(uBreath, f->breath); glUniform1f(uBlink, f->blink); glUniform3f(uEye, 0, GROUND + CAMD * s, CAMD * c);
+    glDrawElements(GL_TRIANGLES, nidx, GL_UNSIGNED_SHORT, 0);
+}
+
+// ---------------------------------------------------------------- behaviour
+static struct {
+    int st, dir, step, landed, follow, stay;
+    float t, dur, x, y, vx, vy, tx;         // x,y: ground point on screen, pixels
+    float yaw, vyaw, tyaw, gait, run, phase, height, clock;
+    float cute, wag, wagamp, blink, nextblink, lookx, looky, glance, glanceyaw, ear, vear, attention, swing, vswing;
+    Post p, v;
+} d;
+static float refresh = 60;
+static int curx, cury;
+
+static void go(int st, float dur) { d.st = st; d.t = 0; d.dur = dur; d.landed = 0; }
+static void go_to(float x, int st) { d.tx = x; d.dir = x > d.x ? 1 : -1; go(st, 30); }
+
+typedef struct { int x, y, w, h; } Rect;
+static Rect areas[8]; static int nareas;
+static Rect area_at(float x) {
+    int best = 0; float bd = 1e9f;
+    for (int i = 0; i < nareas; i++) {
+        float e = x < areas[i].x ? areas[i].x - x : x > areas[i].x + areas[i].w ? x - areas[i].x - areas[i].w : 0;
+        if (e < bd) bd = e, best = i;
+    }
+    return areas[best];
+}
+static float floor_at(float x) { Rect r = area_at(x); return r.y + r.h - .10f * S; }  // leaves room for the paws nearest the viewer
+static void bounds(float *lo, float *hi) {
+    *lo = 1e9f; *hi = -1e9f;
+    for (int i = 0; i < nareas; i++) *lo = fminf(*lo, areas[i].x + .8f * S), *hi = fmaxf(*hi, areas[i].x + areas[i].w - .8f * S);
+}
+static const float span[NSTATE][2] = {[IDLE] = {3, 7}, [SIT] = {5, 12}, [LIE] = {8, 16}, [BOW] = {2.4f, 2.4f}, [PAW] = {3.2f, 3.2f}, [SHAKE] = {1.3f, 1.3f}, [SNIFF] = {3, 5},
+    [JUMP] = {1.05f, 1.05f}, [SPIN] = {1.5f, 1.5f}, [BELLY] = {5.5f, 5.5f}, [PET] = {3, 3}, [GROOM] = {5, 9}};
+static void act(int st) {
+    if (st == SLEEP) go(st, frand(K->napmin, K->napmax));
+    else if (st == CUTE && clips[C_CUTE].nf) go(st, clips[C_CUTE].dur);
+    else go(st, frand(span[st][0], span[st][1]));
+}
+static int pick(const float *w, int avoid) {
+    float sum = 0; for (int i = 0; i < NSTATE; i++) sum += i == avoid ? 0 : w[i];
+    float r = frand(0, sum); for (int i = 0; i < NSTATE; i++) if (i != avoid && w[i] > 0 && (r -= w[i]) <= 0) return i;
+    return IDLE;
+}
+static void think(void) {  // choose what to do next
+    float lo, hi; bounds(&lo, &hi);
+    if (d.follow && fabsf(curx - d.x) > 1.6f * S) { go_to(clampf(curx, lo, hi), fabsf(curx - d.x) > 5 * S ? RUN : WALK); return; }
+    if (d.st == SLEEP) { act(BOW); return; }  // stretch after a nap
+    if (d.st == LIE && frand(0, 1) < K->lie_sleep) { act(SLEEP); return; }
+    if (d.st == SIT && frand(0, 1) < K->sit_lie) { act(LIE); return; }
+    int n = pick(K->wander, d.st == GROOM || d.st == CUTE ? d.st : -1);
+    if (d.stay && (n == WALK || n == RUN)) n = IDLE;
+    if (n == WALK) go_to(clampf(d.x + (frand(0, 1) < .5f ? -1 : 1) * frand(2.5f, 9) * S, lo, hi), WALK);
+    else if (n == RUN) go_to(frand(lo, hi), RUN);
+    else act(n);
+}
+static void tapped(int head) {
+    d.wagamp = 1; d.attention = 6;
+    if (d.st == SLEEP) { go(IDLE, 1.6f); d.vear = 400; return; }  // startled awake
+    static int last = -1; act(head ? PET : (last = pick(K->tricks, last)));
+}
+static float spring(float x, float *v, float target, float w, float dt) {  // critically damped, stable for any dt
+    float e = expf(-w * dt), a = x - target, b = *v + w * a;
+    *v = (*v - w * b * dt) * e; return target + (a + b * dt) * e;
+}
+static int calm(void) { return d.gait < .02f && d.height <= 0 && d.y >= floor_at(d.x) - .5f; }
+
+static Frame update(float dt) {
+    d.t += dt; d.clock += dt; d.attention -= dt;
+    float ground = floor_at(d.x), c = d.clock, wagto = .12f, w = 7, holdlook = 1;
+    Post g; const float *base = STAND; int moving = 0;
+    if (d.st != HELD && d.t > d.dur) think();
+
+    switch (d.st) {
+    case IDLE: d.tyaw = d.dir * 48; break;
+    case SIT: base = K->post[P_SIT]; d.tyaw = d.dir * 38; wagto = .25f; break;
+    case LIE: base = K->post[P_LIE]; d.tyaw = d.dir * 58; w = 4.5f; break;
+    case SLEEP: base = K->post[P_SLEEP]; d.tyaw = d.dir * 58; w = 3; wagto = 0; holdlook = 0; break;
+    case BOW: base = K->post[P_BOW]; d.tyaw = d.dir * 62; wagto = .9f; break;
+    case PAW: base = K->post[P_SIT]; d.tyaw = d.dir * 24; break;
+    case SNIFF: base = K->post[P_SNIFF]; d.tyaw = d.dir * 66; holdlook = 0; break;
+    case JUMP: base = d.t < .22f ? K->post[P_CROUCH] : d.t < .72f ? K->post[P_AIR] : K->post[P_CROUCH]; w = 18; wagto = 1; if (d.t > .82f) base = STAND, w = 9; break;
+    case SPIN: d.tyaw = d.dir * 60; wagto = 1; moving = 1; break;
+    case GROOM: base = K->post[P_GROOM]; d.tyaw = d.dir * 34; holdlook = 0; break;
+    case CUTE: d.tyaw = d.dir * 40; holdlook = 0; w = 5; break;
+    case BELLY: base = K->post[P_BELLY]; d.tyaw = d.dir * 64; w = 5; wagto = .5f; holdlook = 0; break;
+    case PET: d.tyaw = d.dir * 26; wagto = 1; break;
+    case HELD: base = K->post[P_HELD]; d.tyaw = d.dir * 55; wagto = .3f; break;
+    case WALK: case RUN: d.tyaw = d.dir * 82; wagto = d.st == RUN ? .15f : .3f; break;
+    }
+    memcpy(g, base, sizeof g);
+
+    // travel: whole pixels per refresh, so motion is perfectly even
+    d.step = 0;
+    if ((d.st == WALK || d.st == RUN) && fabsf(d.yaw - d.tyaw) < 35) {
+        float left = fabsf(d.tx - d.x), cruise = d.st == RUN ? K->runv : K->walkv;
+        float v = cruise * smooth(0, d.st == RUN ? .5f : .3f, d.t) * clampf(left / (S * (d.st == RUN ? 1.6f : .35f)), .3f, 1);
+        d.step = (int)fmaxf(1, roundf(v * S / refresh));
+        moving = 1;
+        float nx = d.x + d.dir * d.step, nf = floor_at(nx + d.dir * .5f * S);
+        if (nf < ground - 2 && d.y >= ground) d.vy = -sqrtf(2 * 9 * S * (ground - nf + .35f * S));  // hop up to a higher screen edge
+        d.x = nx;
+        if (left <= d.step) d.x = d.tx, go(IDLE, frand(1, 4));
+        ground = floor_at(d.x);
+    }
+    float pxs = d.step * refresh / S, turning = clampf(fabsf(d.tyaw - d.yaw) / 40, 0, 1);
+    if (d.st == SPIN) turning = 1;
+    float togait = d.step ? 1 : (base == STAND && d.st != JUMP) ? turning * .7f : 0;
+    d.gait += (togait - d.gait) * (1 - expf(-9 * dt));
+    d.run += ((pxs > 3) - d.run) * (1 - expf(-8 * dt));
+    const Clip *wk = &clips[0], *rn = &clips[1];
+    float rate = d.step ? (pxs > 3 ? clampf(pxs / rn->speed, .55f, 1.3f) / rn->dur : pxs / wk->speed / wk->dur) : 1.1f;
+    d.phase = fmodf(d.phase + rate * dt, 1);
+
+    // facing
+    if (d.st == SPIN) {
+        float k = smooth(0, d.dur - .25f, d.t); d.yaw = d.dir * 60 + d.dir * 360 * k; d.vyaw = 0;
+        if (d.t + dt > d.dur - .2f) d.yaw = d.dir * 60;
+    } else d.yaw = spring(d.yaw, &d.vyaw, d.tyaw, 7.5f, dt);
+
+    // falling, thrown, hopping between screens
+    if (d.st != HELD) {
+        if (d.y < ground - .5f || d.vy < 0) {
+            d.vy += 9 * S * dt; d.y += d.vy * dt; d.x += d.vx * dt; memcpy(g, K->post[P_AIR], sizeof g); w = 12;
+            float lo, hi; bounds(&lo, &hi); if (d.x < lo || d.x > hi) d.x = clampf(d.x, lo, hi), d.vx *= -.4f;
+            if (d.y >= floor_at(d.x) && d.vy > 0) { d.v[RY] = -clampf(d.vy / S, 0, 7) * .9f; d.vear += 300; d.y = floor_at(d.x); d.vy = d.vx = 0; }
+        } else d.y = ground, d.vy = d.vx = 0;
+    }
+    d.height = 0;
+    if (d.st == JUMP && d.t > .22f && d.t < .76f) { float k = (d.t - .22f) / .54f; d.height = K->jumpv * k * (1 - k); }
+    if (d.st == JUMP && d.t >= .76f && !d.landed) d.landed = 1, d.v[RY] = -3, d.vear += 250;
+
+    // overlays on the posture
+    if (d.st == PAW && d.t > .5f && d.t < d.dur - .5f) {
+        float k = .5f + .5f * sinf((d.t - .5f) * 7);
+        float *a = g + (d.dir > 0 ? LFR : LFL); a[0] = .62f + .14f * k; a[1] = .34f; a[2] = -60 - 35 * k; g[RZ] -= .05f; g[TILT] = -9 * d.dir; w = 9;
+    }
+    if (d.st == GROOM) {  // the posture lifts the left forepaw; use the one nearest the viewer
+        if (d.dir > 0) for (int i = 0; i < 4; i++) { float x = g[LFL + i]; g[LFL + i] = g[LFR + i]; g[LFR + i] = x; }
+        g[TILT] = -8 * d.dir; g[NYAW] = -10 * d.dir; g[EYE] = .7f;
+    }
+    if (d.st == SNIFF) g[NYAW] = 16 * sinf(d.t * 1.9f), g[HD] += 5 * sinf(d.t * 15) * (sinf(d.t * 2.3f) > 0);
+    if (d.st == PET) g[TILT] = 13 * sinf(d.t * 2.2f), g[NK1] = -6, g[HD] = -5, g[EYE] = .75f * smooth(.2f, .5f, d.t) * smooth(d.dur, d.dur - .4f, d.t);
+    if (base == STAND && !d.step) g[RY] -= .012f + .010f * sinf(c * .7f), g[RZ] += .018f * sinf(c * .43f);  // weight shifts
+    for (int i = 0; i < NP; i++) d.p[i] = spring(d.p[i], &d.v[i], g[i], i == EYE ? 9 : w, dt);
+
+    Post q; memcpy(q, d.p, sizeof q);
+    if (d.st == GROOM && d.t > .8f) {  // short licks with pauses
+        float k = sinf(d.t * 9) * smooth(-.3f, .1f, sinf(d.t * 1.1f + 1)); int a = d.dir > 0 ? LFR : LFL;
+        q[HD] += 7 * k; q[NK2] += 3 * k; q[a] += .012f * k;
+    }
+    if (d.st == BELLY && d.t > .6f) for (int l = 0; l < 4; l++) q[LFL + l * 4] += .05f * sinf(d.t * 5 + l * 1.7f), q[LFL + l * 4 + 2] += 9 * sinf(d.t * 5 + l * 1.7f + .6f);
+    d.swing = spring(d.swing, &d.vswing, d.st == HELD ? clampf(-d.vx * d.dir / S * .035f, -.3f, .3f) : 0, 9, dt);
+    for (int l = 0; l < 4; l++) q[LFL + l * 4 + 1] += d.swing;
+    if (d.st == HELD) for (int l = 0; l < 4; l++) q[LFL + l * 4 + 1] += .035f * sinf(c * 6 + l * 1.6f);
+
+    Frame f = {.pose = solve(q)}; Pose *p = &f.pose;
+    if (d.gait > .003f) {
+        Pose a = clip_at(wk, d.phase);
+        if (d.run > .003f) { Pose b = clip_at(rn, d.phase); mix_pose(&a, &b, d.run); }
+        mix_pose(p, &a, smooth(0, 1, d.gait));
+    }
+    // whole-body clips the pet brought along
+    static float nap; const Clip *sl = &clips[C_SLEEP], *cu = &clips[C_CUTE];
+    if (sl->nf) {
+        nap = clampf(nap + (d.st == SLEEP && d.t > .8f ? dt / 1.6f : -dt / .8f), 0, 1);
+        if (nap > 0) { Pose a = clip_at(sl, 0); mix_pose(p, &a, smooth(0, 1, nap)); }
+    }
+    if (cu->nf) {
+        static float ct; if (d.st == CUTE) ct = d.t;
+        d.cute = clampf(d.cute + (d.st == CUTE && d.t < d.dur - .5f ? dt / .45f : -dt / .5f), 0, 1);
+        if (d.cute > 0) { Pose a = clip_at(cu, fminf(ct / cu->dur, .995f)); mix_pose(p, &a, smooth(0, 1, d.cute)); }
+    }
+    // head follows the cursor when it is near or active, otherwise glances around
+    float ly = 0, lp = 0; V3 head = v3(d.x, d.y - K->headh * S, 0);
+    if (holdlook) {
+        if (d.attention > 0) {
+            float hx = (curx - head.x) / S, hy = (head.y - cury) / S, a = RAD(d.yaw);
+            float fx = hx * cosf(a) - 1.6f * sinf(a), fz = hx * sinf(a) + 1.6f * cosf(a);
+            ly = clampf(atan2f(fx, fz) * 57.3f, -62, 62); lp = clampf(-atan2f(hy, hypotf(fx, fz)) * 57.3f, -32, 26);
+        } else {
+            if (c > d.glance) d.glance = c + frand(1.5f, 4.5f), d.glanceyaw = frand(-32, 32);
+            ly = d.glanceyaw; lp = 3 * sinf(c * .9f);
+        }
+        if (d.st == RUN) ly *= .3f, lp *= .3f;
+    }
+    static float vly, vlp; d.lookx = spring(d.lookx, &vly, ly, 7, dt); d.looky = spring(d.looky, &vlp, lp, 7, dt);
+    static const float share[] = {.28f, .32f, .40f};
+    for (int i = 0; i < 3; i++) p->q[NECK1 + i] = qmul(ry(d.lookx * share[i]), qmul(rx(d.looky * share[i]), p->q[NECK1 + i]));
+
+    if (d.st == SHAKE) {  // the wet-dog shake travels from head to hips
+        float e = smooth(.05f, .3f, d.t) * smooth(d.dur, d.dur - .35f, d.t);
+#define TW(lag) (e * sinf((d.t - lag) * 40))
+        p->q[HEAD] = qmul(rz(16 * TW(0)), p->q[HEAD]); p->q[CHEST] = qmul(rz(9 * TW(.03f)), p->q[CHEST]);
+        p->q[SPINE] = qmul(rz(6 * TW(.06f)), p->q[SPINE]); d.vear += 9000 * TW(.02f) * dt;
+    }
+    d.wagamp += (wagto - d.wagamp) * (1 - expf(-2.5f * dt));
+    float wg;
+    if (K->lazy) {  // cats: a slow wave that runs out to the tip
+        d.wag += dt * (1.1f + 1.3f * d.wagamp); float a = (d.st == SLEEP ? 2 : 7) + 9 * d.wagamp; static const int tail[] = {TAIL1, TAIL2, TAIL3, TAIL4}; wg = 0;
+        for (int i = 0; i < 4; i++) { float x = sinf(d.wag - .7f * i); p->q[tail[i]] = qmul(rz(a * (.5f + .3f * i) * x), qmul(rx(a * .35f * sinf(d.wag * .63f - .8f * i)), p->q[tail[i]])); }
+    } else {
+        d.wag += dt * (7 + 15 * d.wagamp); wg = d.wagamp * sinf(d.wag);
+        p->q[TAIL1] = qmul(rz(16 * wg), qmul(ry(30 * wg), p->q[TAIL1])); p->q[TAIL2] = qmul(ry(20 * d.wagamp * sinf(d.wag - .6f)), p->q[TAIL2]);
+        p->q[TAIL3] = qmul(ry(20 * d.wagamp * sinf(d.wag - 1.2f)), p->q[TAIL3]);
+    }
+    if (d.st != BELLY) p->q[ROOT] = qmul(ry(3.5f * wg), p->q[ROOT]);
+    // ears are loose: a light spring kicked by head motion
+    static float lastp; float hp = p->root.y + d.height; d.vear += clampf((lastp - hp) * 900, -40, 40) - vly * .10f * dt * 60 * .1f; lastp = hp;
+    d.vear += (-260 * d.ear - 14 * d.vear) * dt; d.ear = clampf(d.ear + d.vear * dt, -28, 28);
+    if (K->lazy) {  // upright ears: no flop, but one of them flicks now and then
+        static float next, side; if (c > next) next = c + frand(2, 7), side = frand(0, 1) < .5f ? -1 : 1;
+        float f = next - c < .22f ? sinf((next - c) / .22f * 9.42f) : 0, e = d.ear * .15f;
+        p->q[EARL] = rz(e + (side > 0 ? -14 * f : 0)); p->q[EARR] = rz(-e + (side < 0 ? 14 * f : 0));
+    } else p->q[EARL] = rz(d.ear), p->q[EARR] = rz(-d.ear);
+
+    if (c > d.nextblink) { d.blink += dt * 9; if (d.blink > 2) d.blink = 0, d.nextblink = c + frand(1.5f, 6); }
+    float lid = d.blink > 1 ? 2 - d.blink : d.blink;
+    f.blink = clampf(fmaxf(lid, d.p[EYE] > .04f ? d.p[EYE] : 0), 0, 1);
+    float br = d.st == SLEEP ? 1.7f : d.run > .3f ? 9 : 2.6f; static float bp; bp = fmodf(bp + br * dt, 6.2831853f);
+    f.breath = (d.st == SLEEP ? .020f : .013f) * sinf(bp);
+    f.yaw = d.yaw; f.height = d.height; f.roll = d.p[ROLL] * (d.dir > 0 ? 1 : -1); f.sink = d.p[SINK];
+    f.shadow = clampf(1 - (floor_at(d.x) - d.y) / (.5f * S), 0, 1) * (1 - .5f * clampf(d.height, 0, 1));
+    (void)moving; return f;
+}
+
+// ---------------------------------------------------------------- X11
+static Display *X; static Window root, win; static Atom a_active, a_state, a_full, a_wa;
+static int xerr(Display *x, XErrorEvent *e) { (void)x; (void)e; return 0; }  // windows we inspect may vanish at any time
+
+static unsigned char *prop(Window w, Atom a, unsigned long *n) {
+    Atom t; int f; unsigned long rest; unsigned char *p = 0; *n = 0;
+    if (XGetWindowProperty(X, w, a, 0, 64, 0, AnyPropertyType, &t, &f, n, &rest, &p) != Success || !*n) return 0;
+    return p;
+}
+static void read_areas(void) {
+    unsigned long n; long *w = (long *)prop(root, a_wa, &n); nareas = 0;
+    for (unsigned long i = 0; w && i + 3 < n && nareas < 8; i += 4) areas[nareas++] = (Rect){w[i], w[i + 1], w[i + 2], w[i + 3]};
+    if (w) XFree(w);
+    if (!nareas) {  // not GNOME: use whole monitors
+        int m; XRRMonitorInfo *mi = XRRGetMonitors(X, root, 1, &m);
+        for (int i = 0; mi && i < m && nareas < 8; i++) areas[nareas++] = (Rect){mi[i].x, mi[i].y, mi[i].width, mi[i].height};
+        if (mi) XRRFreeMonitors(mi);
+    }
+    if (!nareas) areas[nareas++] = (Rect){0, 0, DisplayWidth(X, DefaultScreen(X)), DisplayHeight(X, DefaultScreen(X))};
+}
+static int fullscreen_active(void) {
+    unsigned long n; int r = 0; Window *a = (Window *)prop(root, a_active, &n);
+    if (a && *a) { Atom *s = (Atom *)prop(*a, a_state, &n); for (unsigned long i = 0; s && i < n; i++) r |= s[i] == a_full; if (s) XFree(s); }
+    if (a) XFree(a);
+    return r;
+}
+static void shape_input(void) {  // only the dog itself catches clicks; everything around it passes through
+    static const struct { int a, b; float r; } cap[] = {{ROOT, SPINE, .30f}, {SPINE, CHEST, .30f}, {CHEST, NECK2, .26f}, {NECK2, HEAD, .24f}, {HEAD, HEAD, .27f},
+        {FL, FL + 3, .10f}, {FR, FR + 3, .10f}, {RL, RL + 3, .12f}, {RR, RR + 3, .12f}};
+    XRectangle r[40]; int n = 0;
+    for (unsigned i = 0; i < sizeof cap / sizeof *cap; i++)
+        for (int k = 0; k < 4; k++) {
+            float t = k / 3.f; V3 c = project(add(mul(wpos[cap[i].a], 1 - t), mul(wpos[cap[i].b], t))); float R = cap[i].r * K->capr * S;
+            r[n++] = (XRectangle){c.x - R, c.y - R, 2 * R, 2 * R};
+        }
+    XShapeCombineRectangles(X, win, ShapeInput, 0, 0, r, n, ShapeSet, Unsorted);
+}
+static int menu(int x, int y) {  // tiny modal popup; returns the chosen row or -1
+    const char *it[] = {d.follow ? "Stop following" : "Follow my cursor", d.stay ? "Wander again" : "Stay here", d.st == SLEEP ? "Wake up" : "Go to sleep", (int)K->dbl == CUTE ? "Do something cute" : "Belly rub", "Quit"};
+    int n = 5, rh = 30, mw = 170, mh = n * rh + 8, sel = -1, done = 0, sc = DefaultScreen(X); Rect a = area_at(x);
+    x = clampf(x, a.x, a.x + a.w - mw); y = clampf(y - mh, a.y, a.y + a.h - mh);
+    XSetWindowAttributes at = {.override_redirect = 1, .background_pixel = 0x26262a, .event_mask = ExposureMask};
+    Window m = XCreateWindow(X, root, x, y, mw, mh, 0, CopyFromParent, InputOutput, CopyFromParent, CWOverrideRedirect | CWBackPixel | CWEventMask, &at);
+    XMapRaised(X, m); XSync(X, 0);
+    if (XGrabPointer(X, m, 0, ButtonPressMask | PointerMotionMask, GrabModeAsync, GrabModeAsync, None, None, CurrentTime) != GrabSuccess) { XDestroyWindow(X, m); return -1; }
+    XftFont *f = XftFontOpenName(X, sc, "Ubuntu,sans-serif:size=11"); XftDraw *dr = XftDrawCreate(X, m, DefaultVisual(X, sc), DefaultColormap(X, sc));
+    XftColor fg; XRenderColor rc = {0xeeee, 0xeeee, 0xeeee, 0xffff}; XftColorAllocValue(X, DefaultVisual(X, sc), DefaultColormap(X, sc), &rc, &fg);
+    GC gc = XCreateGC(X, m, 0, 0);
+    for (int dirty = 1; !done;) {
+        if (dirty) for (int i = 0; i < n; i++) {
+            XSetForeground(X, gc, i == sel ? 0x8a4b22 : 0x26262a); XFillRectangle(X, m, gc, 4, 4 + i * rh, mw - 8, rh);
+            if (f) XftDrawStringUtf8(dr, &fg, f, 14, 4 + i * rh + 20, (const FcChar8 *)it[i], strlen(it[i]));
+        }
+        dirty = 0; XEvent e; XNextEvent(X, &e);
+        if (e.type == Expose && e.xexpose.window == m) dirty = 1;
+        if (e.type == MotionNotify || (e.type == ButtonPress && e.xbutton.window == m)) {
+            int ex = e.type == MotionNotify ? e.xmotion.x : e.xbutton.x, ey = e.type == MotionNotify ? e.xmotion.y : e.xbutton.y;
+            int s = ex >= 0 && ex < mw && ey >= 4 && ey < 4 + n * rh ? (ey - 4) / rh : -1; dirty = s != sel; sel = s;
+            if (e.type == ButtonPress) done = 1;
+        }
+    }
+    XUngrabPointer(X, CurrentTime); XftDrawDestroy(dr); if (f) XftFontClose(X, f); XFreeGC(X, gc); XDestroyWindow(X, m); XFlush(X);
+    return sel;
+}
+
+static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
+static void nap(double s) { if (s > 0) { struct timespec t = {(time_t)s, (long)((s - (time_t)s) * 1e9)}; nanosleep(&t, 0); } }
+
+static int state_named(const char *s) { for (int i = 0; i < NSTATE; i++) if (!strcmp(s, names[i])) return i; fprintf(stderr, "unknown activity: %s\n", s); exit(2); }
+static void test_pet(const char *name) {
+    static const int planted[] = {-1, P_SIT, P_LIE, P_SLEEP, P_BOW, P_SNIFF, P_CROUCH};
+    Q D[NB]; V3 P[NB]; Pose s = solve(STAND); fk(&s, D, P);
+    for (int b = 0; b < NB; b++) assert(len(sub(P[b], J[b])) < .01f);  // standing is the bind pose
+    for (unsigned i = 0; i < sizeof planted / sizeof *planted; i++) {
+        const float *q = planted[i] < 0 ? STAND : K->post[planted[i]]; s = solve(q); fk(&s, D, P);
+        for (int l = 0; l < 4; l++) {  // every planted paw lands where the posture asks
+            int b = FL + l * 4 + 3; float miss = len(sub(P[b], add(J[b], v3(0, q[LFL + l * 4], q[LFL + l * 4 + 1]))));
+            if (miss > .06f) { fprintf(stderr, "%s: posture %d leg %d misses by %.3f\n", name, planted[i], l, miss); exit(1); }
+        }
+    }
+    for (int i = 0; i < NSTATE; i++) assert(K->wander[i] >= 0 && K->tricks[i] >= 0);
+    assert(K->dbl >= 0 && K->dbl < NSTATE && K->napmax >= K->napmin);
+}
+static void test_bad(const unsigned char *good, size_t n, size_t keep, int at, int value, const char *want) {
+    char path[] = "/tmp/rottie-test-XXXXXX"; int fd = mkstemp(path); assert(fd >= 0);
+    unsigned char *b = malloc(n); memcpy(b, good, n); if (at >= 0) memcpy(b + at, &value, 4);
+    assert(write(fd, b, keep) == (ssize_t)keep); close(fd); free(b);
+    const char *got = load_pet(path); unlink(path);
+    if (!got || !strstr(got, want)) { fprintf(stderr, "bad file: expected \"%s\", got \"%s\"\n", want, got ? got : "accepted"); exit(1); }
+}
+static void selftest(void) {
+    char dir[4096], path[4400]; DIR *o = opendir(pet_path("", dir, sizeof dir)); int n = 0;
+    for (struct dirent *e; o && (e = readdir(o));) {
+        if (!strstr(e->d_name, ".pet")) continue;
+        snprintf(path, sizeof path, "%s%s", dir, e->d_name); const char *bad = load_pet(path);
+        if (bad) { fprintf(stderr, "%s: %s\n", path, bad); exit(1); }
+        test_pet(e->d_name); printf("%s ok\n", e->d_name); n++;
+    }
+    assert(n > 0);
+    size_t z = H0->size; const Header *before = H0; const unsigned char *g = (const unsigned char *)H0;
+    assert(load_pet("/nonexistent.pet") && load_pet("/tmp"));
+    test_bad(g, z, 20, -1, 0, "not a pet"); test_bad(g, z, z, 0, 0, "not a pet"); test_bad(g, z, z, 4, 99, "another version");
+    test_bad(g, z, z / 2, -1, 0, "truncated"); test_bad(g, z, z / 2, 8, z / 2, "truncated"); test_bad(g, z, z, 12, 70000, "damaged"); test_bad(g, z, z, 20, 27, "layout");
+    test_bad(g, z, z, 12, 5, "damaged");  // indices past the end of the vertices
+    assert(H0 == before);  // a bad file leaves the current pet in place
+    float v = 0, x = 0; for (int i = 0; i < 600; i++) x = spring(x, &v, 1, 7, 1 / 60.f);
+    assert(fabsf(x - 1) < 1e-3f);
+    puts("ok");
+}
+
+int main(int argc, char **argv) {
+    int size = 230, test = 0; const char *shot = 0, *doing = 0, *pet = "rottweiler"; float at_t = 2;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--size") && i + 1 < argc) size = clampf(atoi(argv[++i]), 80, 800);
+        else if (!strcmp(argv[i], "--do") && i + 1 < argc) doing = argv[++i];
+        else if (!strcmp(argv[i], "--pet") && i + 1 < argc) pet = argv[++i];
+        else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
+        else if (!strcmp(argv[i], "--at") && i + 1 < argc) at_t = atof(argv[++i]);
+        else if (!strcmp(argv[i], "--selftest")) test = 1;
+        else { printf("usage: rottie [--pet NAME] [--size PIXELS] [--do ACTIVITY] [--selftest] [--shot FILE.ppm --at SECONDS]\n"); return strcmp(argv[i], "--help") != 0; }
+    }
+    if (test) { selftest(); return 0; }
+    char path[4400]; const char *bad = !*pet || strchr(pet, '/') || strlen(pet) > 100 ? "not a valid pet name" : load_pet(pet_path(pet, path, sizeof path));
+    if (bad) { fprintf(stderr, "rottie: pet '%s': %s\n", pet, bad); return 1; }
+    srand(shot ? 1 : time(0));
+    S = size / 1.733f; W = 3.0f * S; H = 3.05f * S;
+    if (!(X = XOpenDisplay(0))) { fprintf(stderr, "rottie: no X display\n"); return 1; }
+    XSetErrorHandler(xerr); root = DefaultRootWindow(X);
+    a_active = XInternAtom(X, "_NET_ACTIVE_WINDOW", 0); a_state = XInternAtom(X, "_NET_WM_STATE", 0); a_full = XInternAtom(X, "_NET_WM_STATE_FULLSCREEN", 0);
+    a_wa = XInternAtom(X, "_GTK_WORKAREAS_D0", 0);
+
+    EGLDisplay ed = eglGetDisplay((EGLNativeDisplayType)X); eglInitialize(ed, 0, 0); eglBindAPI(EGL_OPENGL_ES_API);
+    EGLint ca[] = {EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 16, EGL_SAMPLES, 4, EGL_NONE};
+    EGLConfig cf[64], cfg = 0; EGLint nc = 0; XVisualInfo vi = {0}; eglChooseConfig(ed, ca, cf, 64, &nc);
+    for (int i = 0; i < nc && !cfg; i++) {
+        EGLint id; eglGetConfigAttrib(ed, cf[i], EGL_NATIVE_VISUAL_ID, &id); XVisualInfo q = {.visualid = id}; int k; XVisualInfo *v = XGetVisualInfo(X, VisualIDMask, &q, &k);
+        if (v) { if (v->depth == 32) cfg = cf[i], vi = *v; XFree(v); }
+    }
+    if (!cfg) { fprintf(stderr, "rottie: no transparent OpenGL visual (is a compositor running?)\n"); return 1; }
+    Atom one = XInternAtom(X, "_ROTTIE_RUNNING", 0);
+    XSetWindowAttributes wa = {.override_redirect = 1, .colormap = XCreateColormap(X, root, vi.visual, AllocNone), .event_mask = ButtonPressMask | ButtonReleaseMask | Button1MotionMask};
+    win = XCreateWindow(X, root, -W - 10, 0, W, H, 0, 32, InputOutput, vi.visual, CWOverrideRedirect | CWColormap | CWEventMask | CWBorderPixel | CWBackPixel, &wa);
+    XStoreName(X, win, "Rottie"); if (!shot) XSetSelectionOwner(X, one, win, CurrentTime);  // a new copy replaces a running one
+    EGLint cx[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE}; EGLContext ctx = eglCreateContext(ed, cfg, 0, cx);
+    EGLSurface sf = eglCreateWindowSurface(ed, cfg, win, 0);
+    if (!eglMakeCurrent(ed, sf, sf, ctx)) { fprintf(stderr, "rottie: cannot start OpenGL ES 3\n"); return 1; }
+    gl_init(); madvise((void *)H0, H0->size, MADV_DONTNEED);  // mesh and textures now live on the GPU
+    read_areas();
+    XRRScreenConfiguration *sc = XRRGetScreenInfo(X, root); if (sc) { float r = XRRConfigCurrentRate(sc); if (r >= 30) refresh = r; XRRFreeScreenConfigInfo(sc); }
+
+    d.dir = 1; d.x = areas[0].x + areas[0].w / 2.f; d.y = floor_at(d.x); d.yaw = 48; d.nextblink = 2; go(IDLE, 3);
+    if (doing) { int s = state_named(doing); if (s == WALK || s == RUN) { float lo, hi; bounds(&lo, &hi); go_to(hi - d.x > d.x - lo ? hi : lo, s); } else go(s, shot ? 1e3f : 6); if (shot && (s == SHAKE || s == JUMP || s == SPIN || s == PAW || s == PET)) d.dur = 3; if (s == CUTE) act(s); }
+    if (shot) {
+        Frame f; for (float t = 0; t < at_t; t += 1 / 60.f) f = update(1 / 60.f);
+        GLuint fb[2], rb[3]; glGenFramebuffers(2, fb); glGenRenderbuffers(3, rb);
+        glBindFramebuffer(GL_FRAMEBUFFER, fb[0]);
+        glBindRenderbuffer(GL_RENDERBUFFER, rb[0]); glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA8, W, H); glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, rb[0]);
+        glBindRenderbuffer(GL_RENDERBUFFER, rb[1]); glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_DEPTH_COMPONENT24, W, H); glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, rb[1]);
+        draw(&f);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fb[1]); glBindRenderbuffer(GL_RENDERBUFFER, rb[2]); glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, W, H); glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, rb[2]);
+        glBlitFramebuffer(0, 0, W, H, 0, 0, W, H, GL_COLOR_BUFFER_BIT, GL_NEAREST); glBindFramebuffer(GL_READ_FRAMEBUFFER, fb[1]);
+        unsigned char *px = malloc(W * H * 4); glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, px);
+        FILE *o = fopen(shot, "wb"); if (!o) { perror(shot); return 1; }
+        fprintf(o, "P6 %d %d 255\n", W, H);
+        for (int y = H - 1; y >= 0; y--) for (int x = 0; x < W; x++) { unsigned char *q = px + (y * W + x) * 4, c[3]; for (int k = 0; k < 3; k++) c[k] = clampf(q[k] + (255 - q[3]) * .82f, 0, 255); fwrite(c, 1, 3, o); }
+        fclose(o); return 0;
+    }
+
+    XRRSelectInput(X, root, RRScreenChangeNotifyMask); XSelectInput(X, root, PropertyChangeMask);
+    int hidden = 1, held = 0, pressx = 0, pressy = 0, interval = -1, frame = 0; float offx = 0, offy = 0; double last = now(), presst = 0, tapt = 0, check = 0; int taphead = 0, wx = 1 << 30, wy = 0;
+    for (;;) {
+        while (XPending(X)) {
+            XEvent e; XNextEvent(X, &e);
+            if (e.type == PropertyNotify && e.xproperty.atom == a_wa) read_areas();
+            else if (e.type == ButtonPress && e.xbutton.button == 1) { held = 1; pressx = e.xbutton.x_root; pressy = e.xbutton.y_root; presst = now(); offx = d.x - pressx; offy = d.y - pressy; }
+            else if (e.type == MotionNotify && held) {
+                curx = e.xmotion.x_root; cury = e.xmotion.y_root;
+                if (d.st != HELD && hypotf(curx - pressx, cury - pressy) > 8) go(HELD, 1e9f), d.vx = d.vy = 0, d.attention = 0;
+            } else if (e.type == ButtonRelease && e.xbutton.button == 1) {
+                held = 0;
+                if (d.st == HELD) { go(IDLE, 2); d.vx = clampf(d.vx, -8 * S, 8 * S); d.vy = clampf(d.vy, -6 * S, 6 * S); d.attention = 4; }
+                else if (now() - presst < .5) {
+                    V3 h = project(wpos[HEAD]); int head = hypotf(e.xbutton.x - h.x, e.xbutton.y - h.y) < K->headr * S;
+                    if (tapt && now() - tapt < .35) { tapt = 0; d.wagamp = 1; act((int)K->dbl); }
+                    else tapt = now(), taphead = head;
+                }
+            } else if (e.type == ButtonPress && e.xbutton.button == 3) {
+                int m = menu(e.xbutton.x_root, e.xbutton.y_root); last = now();
+                if (m == 0) d.follow = !d.follow, d.stay = 0, d.attention = 3, go(IDLE, .1f);
+                if (m == 1) { d.stay = !d.stay; d.follow = 0; go(d.stay ? SIT : IDLE, d.stay ? 8 : .5f); }
+                if (m == 2) { if (d.st == SLEEP) go(BOW, 2.2f); else go(SLEEP, 600); }
+                if (m == 3) act((int)K->dbl);
+                if (m == 4) { XCloseDisplay(X); return 0; }
+            } else if (e.type == SelectionClear) return 0;
+            else XRRUpdateConfiguration(&e);
+        }
+        double t = now();
+        if (tapt && t - tapt > .35) tapt = 0, tapped(taphead);  // wait briefly in case it becomes a double tap
+        if (t > check) {
+            check = t + 1; int fs = fullscreen_active();
+            if (fs != hidden) { hidden = fs; if (hidden) XUnmapWindow(X, win); else { XMapRaised(X, win); wx = 1 << 30; } }
+            if (!hidden) XRaiseWindow(X, win);
+        }
+        if (hidden) { XFlush(X); nap(1); last = now(); continue; }
+
+        float dt = t - last; last = t; dt = clampf(dt, .001f, .1f);
+        if (frame % 4 == 0 || d.st == HELD) {
+            Window a, b; int rx_, ry_, x_, y_; unsigned m; XQueryPointer(X, root, &a, &b, &rx_, &ry_, &x_, &y_, &m);
+            float near = hypotf(rx_ - d.x, ry_ - d.y + S);
+            if (abs(rx_ - curx) + abs(ry_ - cury) > 3 && near < 6 * S) d.attention = 3;
+            curx = rx_; cury = ry_;
+        }
+        if (d.st == HELD) {
+            float nx = curx + offx, ny = fminf(cury + offy, floor_at(nx)), k = 1 - expf(-12 * dt);
+            d.vx += ((nx - d.x) / dt - d.vx) * k; d.vy += ((ny - d.y) / dt - d.vy) * k; d.x = nx; d.y = ny;
+        }
+        Frame f = update(dt); draw(&f);
+        if (frame % 6 == 0) shape_input();
+        int px = (int)roundf(d.x) - W / 2, py = (int)roundf(d.y + groundpx()) - H;
+        if (px != wx || py != wy) XMoveWindow(X, win, wx = px, wy = py);
+        // full rate while anything big moves, half rate when settled, a slow tick when asleep
+        int want = d.st == SLEEP && d.t > 3 ? 3 : (d.st == IDLE || d.st == SIT || d.st == LIE) && calm() && d.t > 1.5f && d.attention < 0 ? 2 : 1;
+        if (want != interval) eglSwapInterval(ed, (interval = want) == 2 ? 2 : 1);
+        eglSwapBuffers(ed, sf); frame++;
+        // wait out the slot, waking early only for real input (vsync notices share this connection)
+        double end = t + (want == 3 ? 1 / 12. : .6 * want / refresh), left;  // also guards against drivers that ignore vsync
+        while (!XPending(X) && (left = end - now()) > .001) { struct pollfd pf = {ConnectionNumber(X), POLLIN, 0}; poll(&pf, 1, (int)(left * 1000)); }
+    }
+}
