@@ -29,8 +29,8 @@ class Live:
         return f()
     def check(s, ok, what):
         s.lines.append(f"{'PASS' if ok else 'FAIL'}  {s.pet}: {what}" + ("" if ok else f"   [did: {' '.join(s.states()[-8:])}; window {s.box()}; head {s.head()}; {s.sh('xdotool', 'getmouselocation').strip()}]")); s.fails += not ok
-    def start(s, *a):
-        s.log = open(f"{s.tmp}/{len(s.kids)}.txt", "w+"); p = sp.Popen([EXE, "--pet", s.pet, *a], env=s.env, stderr=s.log, stdout=s.log); s.kids.append(p); return p
+    def start(s, *a, stdin=None):
+        s.log = open(f"{s.tmp}/{len(s.kids)}.txt", "w+"); p = sp.Popen([EXE, "--pet", s.pet, *a], env=s.env, stderr=s.log, stdout=s.log, stdin=stdin); s.kids.append(p); return p
     def said(s): s.log.flush(); return open(s.log.name).read().splitlines()
     def states(s): return [l[6:] for l in s.said() if l.startswith("state ")]
     def head(s): return next((tuple(map(int, l.split()[1:])) for l in reversed(s.said()) if re.fullmatch(r"head -?\d+ -?\d+", l)), None)
@@ -114,6 +114,12 @@ def company(job):  # windows to stand on, and two pets at once
         s.check(s.until(lambda: "mates 1" in s.said(), 8) and p.poll() is None, "two pets run together and see each other")
         q2 = s.start("--join", "--do", "sit"); s.until(lambda: p.poll() is not None, 6); s.check(p.poll() == 3 and q.poll() is None, f"--join replaces only the same pet (exit {p.poll()})")
         s.start("--do", "sit"); s.until(lambda: q.poll() is not None and q2.poll() is not None, 6); s.check(q.poll() == 3 and q2.poll() == 3, "a plain start replaces them all")
+        p = s.start("--feed", "--drop", stdin=sp.PIPE); tell = lambda x: (p.stdin.write(x.encode()), p.stdin.flush())  # as the GNOME extension does on Wayland
+        tell("junk\nw 7,500,450,600,300;9,300,600,1000,200;\nc 100 100\nf 0\n"); s.check(s.until(lambda: does("perch"), 9), "feed: lands on a window it is told about"); time.sleep(.8); a = s.box()
+        tell("w 7,560,480,600,300;9,300,600,1000,200;\n"); time.sleep(.6); b = s.box(); s.check((b[0] - a[0], b[1] - a[1]) == (60, 30), f"feed: rides along ({a[:2]} -> {b[:2]})")
+        seen = lambda: "IsViewable" in s.sh("xwininfo", "-id", str(a[4])); tell("f 1\n"); s.check(s.until(lambda: not seen(), 4), "feed: hides behind a full-screen window"); tell("f 0\n"); s.check(s.until(seen, 4), "feed: comes back")
+        n = len(s.said()); tell("w \n" + "x" * 20000 + "\n"); s.check(s.until(lambda: "does fall" in s.said()[n:], 4) and p.poll() is None, "feed: windows gone, and a broken line does no harm")
+        p.stdin.close(); time.sleep(.5); s.check(p.poll() is None, "feed: goes on without the extension")
         s.check(os.path.exists(f"{s.tmp}/snoutling-mood-{s.pet}"), "its mood is remembered")
     except Exception as e: s.check(False, f"stopped by {e!r}")
     finally: s.close()

@@ -22,7 +22,7 @@ static int platform_run(void);
 static void platform_args(int *argc, char **argv);
 static float screen_scale(void);
 static void complain(const char *what);
-static char petname[64]; static int join;  // join: run next to other pets instead of replacing them
+static char petname[64]; static int join, feed;  // join: run next to other pets instead of replacing them
 
 #ifdef _WIN32
 #include "win_gl.h"
@@ -959,9 +959,10 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
         else if (!strcmp(argv[i], "--at") && i + 1 < argc) at = atof(argv[++i]);
         else if (!strcmp(argv[i], "--join")) join = 1;
+        else if (!strcmp(argv[i], "--feed")) feed = 1;  // the GNOME extension tells what Wayland hides, see x11.c
         else if (!strcmp(argv[i], "--drop")) drop_in = 1;  // starts by falling from the top of the screen
         else if (!strcmp(argv[i], "--selftest")) test = 1;
-        else { printf("usage: rottie [--pet NAME] [--size PIXELS] [--do ACTIVITY] [--join] [--drop] [--selftest] [--shot FILE.ppm --at SECONDS]\n"); return strcmp(argv[i], "--help") != 0; }
+        else { printf("usage: rottie [--pet NAME] [--size PIXELS] [--do ACTIVITY] [--join] [--feed] [--drop] [--selftest] [--shot FILE.ppm --at SECONDS]\n"); return strcmp(argv[i], "--help") != 0; }
     }
     if (test) { selftest(); return 0; }
     chatty = getenv("SNOUTLING_LOG") != 0;

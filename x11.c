@@ -58,7 +58,29 @@ static void read_areas(void) {
     }
     if (!nareas) areas[nareas++] = (Rect){0, 0, DisplayWidth(X, DefaultScreen(X)), DisplayHeight(X, DefaultScreen(X))};
 }
+// ---- what the GNOME extension tells about a Wayland session, where X cannot see other windows or the pointer. Lines on stdin:
+//   c X Y              the pointer            f 0|1   whether the focused window fills a screen
+//   w ID,X,Y,W,H;...   the windows, topmost first
+static Rect fed[64]; static unsigned long fed_id[64]; static int nfed, fed_full, fed_x, fed_y;
+static void read_feed(void) {
+    static char b[8192]; static int n; ssize_t got;
+    while (feed && (got = read(0, b + n, sizeof b - 1 - n)) != -1) {
+        if (!got) { feed = nfed = fed_full = 0; break; }  // the extension is gone
+        n += got; b[n] = 0;
+        for (char *e; (e = strchr(b, '\n')); n -= e + 1 - b, memmove(b, e + 1, n + 1)) {
+            *e = 0; int x, y;
+            if (sscanf(b, "c %d %d", &x, &y) == 2) fed_x = x, fed_y = y;
+            else if (*b == 'f') fed_full = !strcmp(b, "f 1");
+            else if (*b == 'w') {
+                nfed = 0; unsigned long id; Rect r;
+                for (char *p = b + 1; p && nfed < 64 && sscanf(p + 1, "%lu,%d,%d,%d,%d", &id, &r.x, &r.y, &r.w, &r.h) == 5; p = strchr(p + 1, ';')) if (r.w > 0 && r.h > 0 && r.w < 30000 && abs(r.x) < 100000 && abs(r.y) < 100000) fed[nfed] = r, fed_id[nfed++] = id;
+            }
+        }
+        if (n >= (int)sizeof b - 1) n = 0;  // a line that never ends
+    }
+}
 static int fullscreen_active(void) {
+    if (feed) return fed_full;
     unsigned long n; int r = 0; Window *a = (Window *)prop(root, a_active, XA_WINDOW, &n);
     if (a && *a) { Atom *s = (Atom *)prop(*a, a_state, XA_ATOM, &n); for (unsigned long i = 0; s && i < n; i++) r |= s[i] == a_full; if (s) XFree(s); }
     if (a) XFree(a);
@@ -78,8 +100,12 @@ static int window_rect(Window w, Rect *r) {  // as seen on screen: with its titl
 }
 static int has(Window w, Atom list, Atom one, Atom two) { unsigned long n; int h = 0; Atom *a = (Atom *)prop(w, list, XA_ATOM, &n); for (unsigned long i = 0; i < n; i++) h |= a[i] == one || a[i] == two; if (a) XFree(a); return h; }
 static long number(Window w, Atom a) { unsigned long n; long *p = (long *)prop(w, a, XA_CARDINAL, &n), v = p ? *p : -1; if (p) XFree(p); return v; }
-static int ledge_now(unsigned long id, int *x, int *y) { Rect r; if (!window_rect(id, &r)) return 0; *x = r.x; *y = r.y; return 1; }
+static int ledge_now(unsigned long id, int *x, int *y) {
+    if (feed) { for (int i = 0; i < nfed; i++) if (fed_id[i] == id) { *x = fed[i].x; *y = fed[i].y; return 1; } return 0; }
+    Rect r; if (!window_rect(id, &r)) return 0; *x = r.x; *y = r.y; return 1;
+}
 static void read_ledges(void) {
+    if (feed) { for (int i = 0; i < nfed; i++) add_window(fed, i, fed_id[i]); return; }
     unsigned long n; Window *l = (Window *)prop(root, a_list, XA_WINDOW, &n); Rect r[64]; int k = 0; long desk = number(root, a_curdesk);
     for (unsigned long i = n; i-- > 0 && k < 64;) {  // the topmost window comes last
         long on = number(l[i], a_desk);
@@ -113,7 +139,7 @@ static void shape_input(void) {  // only the pet itself catches clicks; everythi
     XShapeCombineRectangles(X, win, ShapeInput, 0, 0, r, NCAP, ShapeSet, Unsorted);
 }
 static int menu(int x, int y) {  // tiny modal popup; returns the chosen row or -1
-    int n = NMENU, rh = 30, mw = 170, mh = n * rh + 8, sel = -1, done = 0, sc = DefaultScreen(X); Rect a = area_at(x);
+    int n = NMENU, rh = 30, mw = 170, mh = n * rh + 8, sel = -1, done = 0, away = 0, quiet = 0, sc = DefaultScreen(X); Rect a = area_at(x);
     x = clampf(x, a.x, a.x + a.w - mw); y = clampf(y - mh, a.y, a.y + a.h - mh);
     XSetWindowAttributes at = {.override_redirect = 1, .background_pixel = 0x26262a, .event_mask = ExposureMask};
     Window m = XCreateWindow(X, root, x, y, mw, mh, 0, CopyFromParent, InputOutput, CopyFromParent, CWOverrideRedirect | CWBackPixel | CWEventMask, &at);
@@ -127,7 +153,14 @@ static int menu(int x, int y) {  // tiny modal popup; returns the chosen row or 
             XSetForeground(X, gc, i == sel ? 0x8a4b22 : 0x26262a); XFillRectangle(X, m, gc, 4, 4 + i * rh, mw - 8, rh);
             if (f) XftDrawStringUtf8(dr, &fg, f, 14, 4 + i * rh + 20, (const FcChar8 *)menu_item(i), strlen(menu_item(i)));
         }
-        dirty = 0; XEvent e; XNextEvent(X, &e);
+        dirty = 0; XEvent e;
+        if (!XPending(X)) {  // on Wayland a click outside is not seen, so it also closes when the pointer stays away
+            struct pollfd pf = {ConnectionNumber(X), POLLIN, 0}; int got = poll(&pf, 1, 100); read_feed();
+            int out = feed && (fed_x < x || fed_y < y || fed_x >= x + mw || fed_y >= y + mh); away = out ? away + 1 : 0; quiet = got ? 0 : quiet + 1;
+            if (away > 8 || quiet > 100) done = 1;
+            if (!XPending(X)) continue;
+        }
+        XNextEvent(X, &e);
         if (e.type == Expose && e.xexpose.window == m) dirty = 1;
         if (e.type == MotionNotify || (e.type == ButtonPress && e.xbutton.window == m)) {
             int ex = e.type == MotionNotify ? e.xmotion.x : e.xbutton.x, ey = e.type == MotionNotify ? e.xmotion.y : e.xbutton.y;
@@ -178,6 +211,7 @@ static const char *platform_start(int shot) {
 static int platform_run(void) {
     madvise((void *)H0, petsize, MADV_DONTNEED);  // mesh and textures now live on the GPU
     XRRSelectInput(X, root, RRScreenChangeNotifyMask); XSelectInput(X, root, PropertyChangeMask);
+    if (feed) fcntl(0, F_SETFL, fcntl(0, F_GETFL) | O_NONBLOCK);
     int hidden = 1, interval = -1, wx = 1 << 30, wy = 0; double check = 0;
     for (;;) {
         while (XPending(X)) {
@@ -190,6 +224,7 @@ static int platform_run(void) {
             else if (e.type == SelectionClear || (e.type == ClientMessage && e.xclient.message_type == a_leave)) return 3;  // replaced by a newer copy, which is not the same as Quit
             else XRRUpdateConfiguration(&e);
         }
+        read_feed();
         double t = now();
         if (t > check) {
             check = t + 1; int fs = fullscreen_active();
@@ -197,7 +232,8 @@ static int platform_run(void) {
             if (!hidden) XRaiseWindow(X, win);
         }
         if (hidden) { XFlush(X); nap(1); ui.last = now(); continue; }
-        if (wants_cursor()) { Window a, b; int rx_, ry_, x_, y_; unsigned m; XQueryPointer(X, root, &a, &b, &rx_, &ry_, &x_, &y_, &m); cursor_at(rx_, ry_); }
+        if (feed) { if (wants_cursor() && d.st != HELD) cursor_at(fed_x, fed_y); }
+        else if (wants_cursor()) { Window a, b; int rx_, ry_, x_, y_; unsigned m; XQueryPointer(X, root, &a, &b, &rx_, &ry_, &x_, &y_, &m); cursor_at(rx_, ry_); }
         tick();
         if (ui.frame % 6 == 1) shape_input();
         int px, py; window_pos(&px, &py);
