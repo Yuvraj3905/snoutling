@@ -175,6 +175,7 @@ static void click_through(POINT p) {  // only the pet itself catches clicks
 }
 static int platform_run(void) {
     int hidden = 1, full = 0; double check = 0; const char *stats = getenv("SNOUTLING_STATS"); double prev = 0;
+    if (stats) setvbuf(stderr, 0, _IOFBF, 1 << 16);  // writing every line at once would slow down what is being measured
     while (!quitting) {
         MSG m; while (PeekMessageW(&m, 0, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
         double t = now();
