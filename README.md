@@ -82,8 +82,8 @@ add its rigged model to `assets:` in the Makefile, then in `bake.py` write a tab
 | Jaguar | `jaguar` | [grab3d.com](https://grab3d.com/models/animals/jaguar/) |
 | River otter | `river-otter` | [grab3d.com](https://grab3d.com/models/animals/river-otter/) |
 | Maine Coon | `maine-coon` | [grab3d.com](https://grab3d.com/models/animals/maine-coon-cat/) |
-| Grumbo | `grumbo` | Original character, sculpted and animated by `grumbo()` in `bake.py`; part of the code |
-| Yuvraj | `yuvraj` | Cartoon of a real person, sculpted and animated by `yuvraj.py`; not CC0 |
+| Grumbo | `grumbo` | Original character, sculpted and animated by `grumbo()` in `bake.py`; MIT |
+| Yuvraj | `yuvraj` | Cartoon of a real person, sculpted and animated by `yuvraj.py`; MIT |
 
 ## Quick Settings toggle (GNOME 46 to 51)
 
@@ -100,4 +100,4 @@ Tested on every version from 46 to 51 with `tests/extension.py` (needs Docker).
 
 ## License
 
-Code: [MIT](LICENSE). The animal models are CC0 1.0. Grumbo is part of the code. Yuvraj is a real person's likeness: ask before using it elsewhere.
+Code: [MIT](LICENSE). The animal models are CC0 1.0. Grumbo and Yuvraj, models and animations: MIT, copyright 2026 Maninder Singh.

@@ -24,7 +24,7 @@ ln -s ../lib/snoutling/rottie "$d/usr/bin/snoutling"
 ln -s ../../../../lib/snoutling/rottie ../../../../lib/snoutling/pets "$ext/"
 {
     printf 'Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: Snoutling\nSource: https://github.com/Yuvraj3905/snoutling\n\n'
-    printf 'Files: *\nCopyright: 2026 Yuvraj Singh\nLicense: Expat\n\nFiles: usr/lib/snoutling/pets/*\nCopyright: none; models from mint.gg and grab3d.com, sources listed in the README\nLicense: CC0-1.0\n\nFiles: usr/lib/snoutling/pets/grumbo.pet usr/lib/snoutling/pets/yuvraj.pet\nCopyright: 2026 Yuvraj Singh\nLicense: Expat\n\nLicense: Expat\n'
+    printf 'Files: *\nCopyright: 2026 Yuvraj Singh\nLicense: Expat\n\nFiles: usr/lib/snoutling/pets/*\nCopyright: none; models from mint.gg and grab3d.com, sources listed in the README\nLicense: CC0-1.0\n\nFiles: usr/lib/snoutling/pets/grumbo.pet usr/lib/snoutling/pets/yuvraj.pet\nCopyright: 2026 Maninder Singh\nLicense: Expat\n\nLicense: Expat\n'
     sed -n '/^Permission/,$p' LICENSE | sed 's/^$/./; s/^/ /'
     printf '\nLicense: CC0-1.0\n On Debian systems the full text is in /usr/share/common-licenses/CC0-1.0.\n'
 } > "$d/usr/share/doc/snoutling/copyright"
