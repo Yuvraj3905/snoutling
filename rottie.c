@@ -165,7 +165,7 @@ static const char *parse_pet(const unsigned char *m, size_t size) {  // returns 
         const int *n; GET(n, 12); ng = n[1]; nc = n[2];
         NEED(!memcmp(n, "GAGS", 4) && ng >= NFIXED && ng <= MAXGAG && nc >= 0 && nc <= 10000, "file is damaged");
         GET(gg, ng * sizeof *gg); GET(cc, nc * sizeof *cc);
-        for (int i = 0; i < nc; i++) NEED(in_range(&cc[i].t, 1, 0, 1000) && in_range(&cc[i].at, 3, -1e3f, 1e3f) && cc[i].kind >= 0 && cc[i].kind < NKIND && cc[i].bone >= 0 && cc[i].bone < NB, "file is damaged");
+        for (int i = 0; i < nc; i++) NEED(in_range(&cc[i].t, 1, 0, 1000) && in_range(&cc[i].at, 3, -1e3f, 1e3f) && cc[i].kind >= 0 && cc[i].kind < NKIND && cc[i].bone >= 0 && cc[i].bone < NB && (cc[i].kind != SPEAR || cc[i].bone > 0), "file is damaged");
         for (int i = 0; i < ng; i++) {
             const Gag *a = &gg[i];
             NEED(memchr(a->name, 0, 16) && a->nf >= 2 && a->nf <= 3000 && in_range(&a->dur, 1, .1f, 1000) && in_range(&a->yaw, 1, -360, 360) && in_range(&a->wander, 2, 0, 1e6f), "file is damaged");
@@ -1139,6 +1139,7 @@ static void selftest(const char *only) {
         if (ngag) {  // damage inside the block of clips
             size_t z = H0->size; const unsigned char *g = (const unsigned char *)H0; int at = (const unsigned char *)gags - g;
             test_bad(g, z, z, at - 12, 0, "damaged"); test_bad(g, z, z, at - 8, 1 << 30, "damaged"); test_bad(g, z, z, at + 16, 1, "damaged"); test_bad(g, z, z, at + 44, 1 << 30, "damaged"); test_bad(g, z, z, (const unsigned char *)cuelist - g + 4, 99, "damaged");
+            for (int c = 0; c < ncue; c++) if (cuelist[c].kind == SPEAR) test_bad(g, z, z, (int)((const unsigned char *)&cuelist[c].bone - g), 0, "damaged");  // it points away from the bone before its own
         }
         printf("%s ok\n", pets[i]);
     }
