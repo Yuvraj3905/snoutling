@@ -59,10 +59,13 @@ Check ([U]::WindowFromPoint($q) -ne (Pet)) 'empty corner lets clicks through'
 [void][U]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 400; $q.X = $x; $q.Y = $y
 Check ([U]::WindowFromPoint($q) -eq (Pet)) 'body catches clicks'
 Click $x $y; Start-Sleep -Milliseconds 900; Snap 'tap'
-Start-Sleep 3; $r = Box; $q = Aim; $x = $q.X; $y = $q.Y
-[void][U]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 300; [U]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 60
-foreach ($i in 1..15) { [void][U]::SetCursorPos($x, $y - 15 * $i); Start-Sleep -Milliseconds 25 }
-Start-Sleep -Milliseconds 300; $up = Box; Snap 'drag'; [U]::mouse_event(4,0,0,0,0); Start-Sleep 2; $down = Box
+Start-Sleep 3
+foreach ($try in 1..3) {  # it may lie down or get up while being aimed at, so grab again after a miss
+  $r = Box; $q = Aim; $x = $q.X; $y = $q.Y; [U]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 60
+  foreach ($i in 1..15) { [void][U]::SetCursorPos($x, $y - 15 * $i); Start-Sleep -Milliseconds 25 }
+  Start-Sleep -Milliseconds 300; $up = Box; Snap 'drag'; [U]::mouse_event(4,0,0,0,0); Start-Sleep 2; $down = Box
+  if ($up.T -lt $r.T - 100) { break }
+}
 Check ($up.T -lt $r.T - 100) "drag lifts it ($($r.T) -> $($up.T))"; Check ([math]::Abs($down.T - $r.T) -le 2) "falls back to the floor ($($down.T))"
 [void][U]::PostMessage((Pet), 0x8002, [IntPtr]1, [IntPtr]0x0202); Start-Sleep 1; Snap 'tray-menu'
 [System.Windows.Forms.SendKeys]::SendWait('{DOWN}{ENTER}'); Start-Sleep 1
