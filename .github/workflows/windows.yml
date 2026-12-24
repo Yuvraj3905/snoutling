@@ -1,0 +1,31 @@
+name: Windows
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: bash
+        run: |
+          mingw32-make windows
+          mkdir -p dist/snoutling && cp -r snoutling.exe pets LICENSE README.md dist/snoutling/
+      - uses: actions/upload-artifact@v4
+        with: { name: snoutling-windows, path: dist/snoutling }
+      - name: Software OpenGL for the test machine, which has no graphics card
+        shell: bash
+        run: |
+          curl -fsSL -o mesa.7z https://github.com/pal1000/mesa-dist-win/releases/download/24.2.7/mesa3d-24.2.7-release-msvc.7z
+          7z x -y -omesa mesa.7z x64 > /dev/null
+          cp -r dist/snoutling dist/test && cp mesa/x64/{opengl32,libgallium_wgl,libglapi,dxil}.dll dist/test/
+      - name: Test
+        shell: powershell
+        run: ./tests/windows.ps1 -Dir "$PWD\dist\test"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: test-output, path: dist/test/out }

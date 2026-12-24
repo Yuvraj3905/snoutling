@@ -1,27 +1,34 @@
-// Desktop pets for X11: a skinned 3D animal in a small transparent window that wanders the screen.
+// Desktop pets: a skinned 3D animal in a small transparent window that wanders the screen.
 // Everything specific to one animal lives in pets/NAME.pet, written by bake.py.
+// This file is the shared part; the window, input and menus are in x11.c and win.c.
 #define _GNU_SOURCE
-#include <EGL/egl.h>
-#include <GLES3/gl3.h>
-#include <X11/Xatom.h>
-#include <X11/Xft/Xft.h>
-#include <X11/Xlib.h>
-#include <X11/Xutil.h>
-#include <X11/extensions/Xrandr.h>
-#include <X11/extensions/shape.h>
 #include <assert.h>
-#include <dirent.h>
-#include <fcntl.h>
 #include <math.h>
-#include <poll.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
 #include <time.h>
-#include <unistd.h>
+
+// What each platform file provides
+static const char *read_file(const char *path, const unsigned char **data, size_t *size);  // 0, or what went wrong
+static void free_file(const void *data, size_t size);
+static void program_dir(char *out, size_t n);
+static int list_pets(char out[][64], int max);
+static double now(void);
+static void read_areas(void);
+static const char *platform_start(int shot);  // window and OpenGL; 0, or what went wrong
+static int platform_run(void);
+static void platform_args(int *argc, char **argv);
+static float screen_scale(void);
+static void complain(const char *what);
+static char petname[64];
+
+#ifdef _WIN32
+#include "win_gl.h"
+#else
+#include <GLES3/gl3.h>
+#endif
 
 #define NB 28
 #define LEGS_END 27
@@ -62,7 +69,7 @@ static Q nlerp(Q a, Q b, float t) {
 
 // ---------------------------------------------------------------- pet file (order mirrors the lists in bake.py)
 enum { IDLE, WALK, RUN, SIT, LIE, SLEEP, BOW, PAW, SHAKE, SNIFF, JUMP, SPIN, BELLY, PET, HELD, GROOM, CUTE, NSTATE, GAG = NSTATE };
-static const char *names[] = {"idle", "walk", "run", "sit", "lie", "sleep", "bow", "paw", "shake", "sniff", "jump", "spin", "belly", "pet", "held", "groom", "cute"};
+static const char *names[] = {"idle", "walk", "run", "sit", "lie", "sleep", "bow", "paw", "shake", "sniff", "jump", "spin", "belly", "pet", "held", "groom", "cute", "gag"};
 // Posture: a few numbers, solved with leg IK. Per leg: toe up, toe forward, foot pitch, toe curl. Model units and degrees.
 enum { RY, RZ, PITCH, SPN, CHS, NK1, NK2, HD, TILT, NYAW, ROLL, SINK, TAILP, LFL, LFR = LFL + 4, LRL = LFR + 4, LRR = LRL + 4, EYE = LRR + 4, NP };
 typedef float Post[NP];
@@ -88,7 +95,7 @@ typedef struct { V3 hat; float eye, yaw, brow, belly; } Extra;  // what bones ca
 static const Gag *gags; static int ngag, ncue; static const Cue *cuelist;
 static struct { Clip c; const Extra *x; } gclip[MAXGAG];
 
-static const Header *H0;
+static const Header *H0; static size_t petsize;
 static const Traits *K;
 static const Post STAND;
 static const void *verts, *idx;
@@ -124,19 +131,15 @@ static int in_range(const void *v, size_t n, float lo, float hi) {  // false for
     return 1;
 }
 static int gag_named(const char *s) { for (int i = 0; i < ngag; i++) if (!strcmp(s, gags[i].name)) return i; return -1; }
-static const char *load_pet(const char *path) {  // returns what is wrong with the file, or 0
-    int fd = open(path, O_RDONLY | O_CLOEXEC); struct stat st;
-    if (fd < 0) return "no such pet file";
-    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size < (off_t)sizeof(Header) || st.st_size > 1 << 28) { close(fd); return "not a pet file"; }
-    const unsigned char *m = mmap(0, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0), *p = m, *end; close(fd);
-    if (m == MAP_FAILED) return "cannot read the file";
-    const Header *h = (const Header *)m; const char *bad = 0; end = m + st.st_size;
+static const char *parse_pet(const unsigned char *m, size_t size) {  // returns what is wrong with the file, or 0
+    const unsigned char *p = m, *end = m + size; const Header *h = (const Header *)m; const char *bad = 0;
+    if (size < sizeof(Header)) return "not a pet file";
 #define NEED(cond, msg) if (!(cond)) { bad = msg; goto out; }
 #define GET(dst, n) do { NEED((size_t)(n) <= (size_t)(end - p), "file is truncated"); dst = (const void *)p; p += (n); } while (0)
     const Header *skip; GET(skip, sizeof *h); (void)skip;
     NEED(!memcmp(h->magic, "PET1", 4), "not a pet file");
     NEED(h->version == VERSION, "made for another version of this program; run bake.py again");
-    NEED(h->size == st.st_size, "file is truncated");
+    NEED(h->size > 0 && (size_t)h->size == size, "file is truncated");
     NEED(h->nb == NB && h->ntrait == NTRAIT && h->nstate == NSTATE && h->npost == NPOST && h->nnum == NP, "layout does not match this program; run bake.py again");
     NEED(h->nvert > 0 && h->nvert < 65536 && h->nidx > 0 && h->nidx < 3000000 && h->nidx % 3 == 0 && h->ncol > 0 && h->ncol <= 4096 && h->nnrm > 0 && h->nnrm <= 4096, "file is damaged");
     const Traits *k; GET(k, sizeof *k);
@@ -172,7 +175,8 @@ static const char *load_pet(const char *path) {  // returns what is wrong with t
         }
         NEED(p == end, "file is damaged");
     }
-    if (H0) munmap((void *)H0, H0->size);
+    if (H0) free_file(H0, petsize);
+    petsize = size;
     gags = gg; cuelist = cc; ngag = ng; ncue = nc; memcpy(gclip, gc, sizeof gc);
     H0 = h; K = k; verts = v; idx = ix; texcol = tc; texnrm = tn;
     memcpy(parent, par, sizeof parent); memcpy(J, joints, sizeof J);
@@ -187,14 +191,18 @@ static const char *load_pet(const char *path) {  // returns what is wrong with t
         }
         clips[g].lift = lift;
     }
-    return 0;
 out:
-    munmap((void *)m, st.st_size); return bad;
+    return bad;
 }
-static const char *pet_path(const char *name, char *out, size_t n) {  // pets/ sits beside the program
-    char exe[4000]; ssize_t l = readlink("/proc/self/exe", exe, sizeof exe - 1); exe[l < 0 ? 0 : l] = 0;
-    char *slash = strrchr(exe, '/'); if (slash) *slash = 0;
-    snprintf(out, n, "%s/pets/%s%s", exe, name, *name ? ".pet" : ""); return out;
+static const char *load_pet(const char *path) {
+    const unsigned char *m; size_t n; const char *bad = read_file(path, &m, &n);
+    if (!bad && (bad = parse_pet(m, n))) free_file(m, n);
+    return bad;
+}
+static const char *load_named(const char *name) {  // pets/ sits beside the program
+    char dir[4000], path[4400];
+    if (!*name || strpbrk(name, "/\\:") || strlen(name) >= 60) return "not a valid pet name";
+    program_dir(dir, sizeof dir); snprintf(path, sizeof path, "%s/pets/%s.pet", dir, name); return load_pet(path);
 }
 
 static Pose solve(const float *p) {
@@ -224,8 +232,7 @@ static Pose solve(const float *p) {
 }
 
 // ---------------------------------------------------------------- renderer
-static const char *VS_DOG = "#version 300 es\n"
-"layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec2 uv; layout(location=3) in uvec4 j; layout(location=4) in vec4 w;\n"
+static const char *VS_DOG = "layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec2 uv; layout(location=3) in uvec4 j; layout(location=4) in vec4 w;\n"
 "uniform vec4 B[84]; uniform mat4 M, VP; uniform float breath; uniform vec2 lung; uniform float floor_;\n"
 "out vec3 wp, wn, rp; out vec2 tc;\n"
 "void main(){ vec4 r0=vec4(0),r1=vec4(0),r2=vec4(0);\n"
@@ -234,8 +241,7 @@ static const char *VS_DOG = "#version 300 es\n"
 " q+=n*(breath*c); vec4 h=vec4(q,1);\n"
 " vec4 a=M*vec4(dot(r0,h),dot(r1,h),dot(r2,h),1); a.y=max(a.y,floor_); wp=a.xyz;\n"
 " wn=mat3(M)*vec3(dot(r0.xyz,n),dot(r1.xyz,n),dot(r2.xyz,n)); rp=p; tc=uv; gl_Position=VP*a; }\n";
-static const char *FS_DOG = "#version 300 es\n"
-"precision highp float; in vec3 wp, wn, rp; in vec2 tc; out vec4 o;\n"
+static const char *FS_DOG = "precision highp float; in vec3 wp, wn, rp; in vec2 tc; out vec4 o;\n"
 "uniform sampler2D col, nrm; uniform vec3 eye; uniform float blink, plain, strand, sheen; uniform vec4 eyes; uniform vec3 eyer, lidc; uniform vec2 nosep;\n"
 "float hash(vec3 p){ p=fract(p*.3183099+.1); p*=17.; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }\n"
 "float noise(vec3 x){ vec3 i=floor(x),f=fract(x); f=f*f*(3.-2.*f);\n"
@@ -271,14 +277,14 @@ static const char *FS_DOG = "#version 300 es\n"
 " l+=pow(max(dot(reflect(-V,G),normalize(vec3(-.3,.8,.6))),0.),90.)*1.6*inEye*(1.-lid);\n"         // catchlight
 " l=l*(1.+l*.12)/(1.+l*.55); o=vec4(pow(l*1.12,vec3(1./2.2)),1);\n"
 "}\n";
-static const char *VS_SH = "#version 300 es\nlayout(location=0) in vec2 p; uniform mat4 VP; out vec2 g; uniform float gy; void main(){ g=p*vec2(1.5,1.1); gl_Position=VP*vec4(g.x,gy,g.y,1); }\n";
-static const char *FS_SH = "#version 300 es\nprecision highp float; in vec2 g; out vec4 o; uniform vec4 blob[8]; uniform float fade;\n"
+static const char *VS_SH = "layout(location=0) in vec2 p; uniform mat4 VP; out vec2 g; uniform float gy; void main(){ g=p*vec2(1.5,1.1); gl_Position=VP*vec4(g.x,gy,g.y,1); }\n";
+static const char *FS_SH = "precision highp float; in vec2 g; out vec4 o; uniform vec4 blob[8]; uniform float fade;\n"
 "void main(){ float a=1.; for(int i=0;i<8;i++){ vec2 d=(g-blob[i].xy)*vec2(1,1.25)/blob[i].z; a*=1.-blob[i].w*exp(-dot(d,d)); }\n"
 " float edge=smoothstep(1.45,1.1,abs(g.x))*smoothstep(1.05,.7,abs(g.y)); o=vec4(0,0,0,(1.-a)*fade*edge); }\n";
 
 // cartoon effects: one small quad each, the shape is a distance field picked by kind
-static const char *VS_FX = "#version 300 es\nlayout(location=0) in vec2 p; uniform vec4 at; uniform float ang; out vec2 g; void main(){ g=p*1.15; float c=cos(ang),s=sin(ang); vec2 q=vec2(c*g.x-s*g.y,s*g.x+c*g.y); gl_Position=vec4(at.xy+q*at.zw,0,1); }\n";
-static const char *FS_FX = "#version 300 es\nprecision highp float; in vec2 g; out vec4 o; uniform int kind; uniform float alpha, seed;\n"
+static const char *VS_FX = "layout(location=0) in vec2 p; uniform vec4 at; uniform float ang; out vec2 g; void main(){ g=p*1.15; float c=cos(ang),s=sin(ang); vec2 q=vec2(c*g.x-s*g.y,s*g.x+c*g.y); gl_Position=vec4(at.xy+q*at.zw,0,1); }\n";
+static const char *FS_FX = "precision highp float; in vec2 g; out vec4 o; uniform int kind; uniform float alpha, seed;\n"
 "float seg(vec2 p,vec2 a,vec2 b){ p-=a; b-=a; return length(p-b*clamp(dot(p,b)/dot(b,b),0.,1.)); }\n"
 "void main(){ vec2 p=g; float r=length(p), d; vec3 c;\n"
 " if(kind==1||kind==6){ d=1.; for(int i=0;i<6;i++){ float a=float(i)*1.047+seed; d=min(d,length(p-.48*vec2(cos(a),sin(a)))-.36-.08*sin(seed*7.+float(i)*2.)); } d=min(d,r-.5);\n"
@@ -306,11 +312,16 @@ static GLuint prog, shprog, fxprog, vao, shvao; static int nidx;
 static GLint uB, uM, uVP, uBreath, uEye, uBlink, sVP, sGy, sBlob, sFade, fAt, fAng, fKind, fAlpha, fSeed;
 static const float CAMD = 10, CAMP = 7;  // camera distance and downward pitch
 
+#ifdef _WIN32
+#define GLSL "#version 330 core\n"
+#else
+#define GLSL "#version 300 es\n"
+#endif
 static GLuint compile(const char *vs, const char *fs) {
     GLuint p = glCreateProgram(); const char *src[2] = {vs, fs};
     for (int i = 0; i < 2; i++) {
         GLuint s = glCreateShader(i ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER); GLint ok; char log[2000];
-        glShaderSource(s, 1, &src[i], 0); glCompileShader(s); glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+        const char *part[2] = {GLSL, src[i]}; glShaderSource(s, 2, part, 0); glCompileShader(s); glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
         if (!ok) { glGetShaderInfoLog(s, sizeof log, 0, log); fprintf(stderr, "shader: %s\n", log); exit(1); }
         glAttachShader(p, s);
     }
@@ -385,7 +396,7 @@ static void draw_fx(const Q *D, Q body, float dt) {
         if (a.kind == GLINT) s *= sinf(k * 3.14f), ang = a.age * 1.5f;
         if (a.kind == HOLO) s *= smooth(0, .18f, a.age);
         if (a.kind == NOTE || a.kind == ZED || a.kind == HEART) p.x += .05f * sinf(a.age * 5 + a.seed), ang = .25f * sinf(a.age * 4 + a.seed);
-        fx[kept++] = a; V3 q = project(p);
+        fx[kept++] = a; V3 q = project(p); al *= smooth(1.2f * s * S, (1.2f * s + .25f) * S, q.y);  // gone before the window's top edge cuts it off
         glUniform4f(fAt, q.x / W * 2 - 1, 1 - q.y / H * 2, 2 * s * S / W, 2 * s * S / H); glUniform1f(fAng, ang); glUniform1i(fKind, a.kind); glUniform1f(fAlpha, al); glUniform1f(fSeed, a.seed);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
@@ -438,7 +449,8 @@ static struct {
 static float refresh = 60;
 static int curx, cury;
 
-static void go(int st, float dur) { d.st = st; d.t = 0; d.dur = dur; d.landed = 0; }
+static int chatty;  // SNOUTLING_LOG is set: tell the tests what happens
+static void go(int st, float dur) { if (chatty) fprintf(stderr, "state %s\n", names[st]); d.st = st; d.t = 0; d.dur = dur; d.landed = 0; }
 static void go_to(float x, int st) { d.tx = x; d.dir = x > d.x ? 1 : -1; go(st, 30); }
 
 typedef struct { int x, y, w, h; } Rect;
@@ -476,14 +488,15 @@ static int pick(const float *w, int avoid) {
     return IDLE;
 }
 static void show_off(void) { if (ngag) gag(G_SHOW); else act((int)K->dbl); }  // double tap, and the trick in the menu
+static int left_behind(void) { return d.follow && fabsf(curx - d.x) > 1.6f * S; }
 static void think(void) {  // choose what to do next
     float lo, hi; bounds(&lo, &hi);
-    if (d.follow && fabsf(curx - d.x) > 1.6f * S) { go_to(clampf(curx, lo, hi), fabsf(curx - d.x) > 5 * S ? RUN : WALK); return; }
+    if (left_behind()) { go_to(clampf(curx, lo, hi), fabsf(curx - d.x) > 5 * S ? RUN : WALK); return; }
     if (d.st == SLEEP) { act(BOW); return; }  // stretch after a nap
     if (d.st == LIE && frand(0, 1) < K->lie_sleep) { act(SLEEP); return; }
     if (d.st == SIT && frand(0, 1) < K->sit_lie) { act(LIE); return; }
     int n = pick(K->wander, d.st == GROOM || d.st == CUTE ? d.st : -1);
-    if (d.stay && (n == WALK || n == RUN)) n = IDLE;
+    if ((d.stay || d.follow) && (n == WALK || n == RUN)) n = IDLE;
     if (n == WALK) go_to(clampf(d.x + (frand(0, 1) < .5f ? -1 : 1) * frand(2.5f, 9) * S, lo, hi), WALK);
     else if (n == RUN) go_to(frand(lo, hi), RUN);
     else act(n);
@@ -497,6 +510,10 @@ static void tapped(int head) {
 static float spring(float x, float *v, float target, float w, float dt) {  // critically damped, stable for any dt
     float e = expf(-w * dt), a = x - target, b = *v + w * a;
     *v = (*v - w * b * dt) * e; return target + (a + b * dt) * e;
+}
+static void carry(float x, float y, float dt) {  // held by the pointer; the speed is kept for throwing
+    float lo, hi, k = 1 - expf(-12 * dt); bounds(&lo, &hi); x = clampf(x, lo, hi); y = fminf(y, floor_at(x));
+    d.vx += ((x - d.x) / dt - d.vx) * k; d.vy += ((y - d.y) / dt - d.vy) * k; d.x = x; d.y = y;
 }
 static int calm(void) { return d.gait < .02f && d.height <= 0 && d.y >= floor_at(d.x) - .5f; }
 
@@ -524,7 +541,7 @@ static Frame update(float dt) {
     d.t += dt; d.clock += dt; d.attention -= dt;
     float ground = floor_at(d.x), c = d.clock, wagto = .12f, w = 7, holdlook = 1;
     Post g; const float *base = STAND; int moving = 0, air = 0;
-    if (d.st != HELD && d.t > d.dur) think();
+    if (d.st != HELD && (d.t > d.dur || (left_behind() && d.t > .4f && (d.st == IDLE || d.st == SIT || d.st == LIE)))) think();
 
     switch (d.st) {
     case IDLE: d.tyaw = d.dir * 48; break;
@@ -550,13 +567,15 @@ static Frame update(float dt) {
     // travel: whole pixels per refresh, so motion is perfectly even
     d.step = 0;
     if ((d.st == WALK || d.st == RUN) && fabsf(d.yaw - d.tyaw) < 35) {
+        if (d.follow) { float lo, hi; bounds(&lo, &hi); d.tx = clampf(curx, lo, hi); }
+        d.dir = d.tx > d.x ? 1 : -1;  // a throw may have carried it past the target
         float left = fabsf(d.tx - d.x), cruise = d.st == RUN ? K->runv : K->walkv;
         float v = cruise * smooth(0, d.st == RUN ? .5f : .3f, d.t) * clampf(left / (S * (d.st == RUN ? 1.6f : .35f)), .3f, 1);
         d.step = (int)fmaxf(1, roundf(v * S / refresh));
         moving = 1;
         float nx = d.x + d.dir * d.step, nf = floor_at(nx + d.dir * .5f * S);
         if (nf < ground - 2 && d.y >= ground) d.vy = -sqrtf(2 * 9 * S * (ground - nf + .35f * S));  // hop up to a higher screen edge
-        d.x = nx;
+        if (floor_at(nx) >= d.y - 2) d.x = nx;  // else wait at the edge until the hop is high enough
         if (left <= d.step) d.x = d.tx, go(IDLE, frand(1, 4));
         ground = floor_at(d.x);
     }
@@ -579,7 +598,9 @@ static Frame update(float dt) {
     // falling, thrown, hopping between screens
     if (d.st != HELD) {
         if (d.y < ground - .5f || d.vy < 0) {
-            air = 1; d.vy += 9 * S * dt; d.y += d.vy * dt; d.x += d.vx * dt; memcpy(g, K->post[P_AIR], sizeof g); w = 12;
+            air = 1; d.vy += 9 * S * dt; d.y += d.vy * dt; d.x += d.vx * dt;
+            if (floor_at(d.x) < ground - 2 && d.y > floor_at(d.x)) d.x -= d.vx * dt, d.vx *= -.4f;  // the side of a screen that sits higher
+            memcpy(g, K->post[P_AIR], sizeof g); w = 12;
             float lo, hi; bounds(&lo, &hi); if (d.x < lo || d.x > hi) d.x = clampf(d.x, lo, hi), d.vx *= -.4f;
             if (d.y >= floor_at(d.x) && d.vy > 0) { d.v[RY] = -clampf(d.vy / S, 0, 7) * .9f; d.vear += 300; d.y = floor_at(d.x); if (ngag && d.vy > 3.2f * S) gag(G_LAND); d.vy = d.vx = 0; air = 0; }
         } else d.y = ground, d.vy = d.vx = 0;
@@ -684,74 +705,100 @@ static Frame update(float dt) {
     (void)moving; return f;
 }
 
-// ---------------------------------------------------------------- X11
-static Display *X; static Window root, win; static Atom a_active, a_state, a_full, a_wa;
-static int xerr(Display *x, XErrorEvent *e) { (void)x; (void)e; return 0; }  // windows we inspect may vanish at any time
-
-static unsigned char *prop(Window w, Atom a, Atom type, unsigned long *n) {  // a list of longs, or 0
-    Atom t; int f; unsigned long rest; unsigned char *p = 0; *n = 0;
-    if (XGetWindowProperty(X, w, a, 0, 64, 0, type, &t, &f, n, &rest, &p) != Success) { *n = 0; return 0; }
-    if (t != type || f != 32 || !*n) { if (p) XFree(p); *n = 0; return 0; }
-    return p;
-}
-static void read_areas(void) {
-    unsigned long n; long *w = (long *)prop(root, a_wa, XA_CARDINAL, &n); nareas = 0;
-    for (unsigned long i = 0; w && i + 3 < n && nareas < 8; i += 4) areas[nareas++] = (Rect){w[i], w[i + 1], w[i + 2], w[i + 3]};
-    if (w) XFree(w);
-    if (!nareas) {  // not GNOME: use whole monitors
-        int m; XRRMonitorInfo *mi = XRRGetMonitors(X, root, 1, &m);
-        for (int i = 0; mi && i < m && nareas < 8; i++) areas[nareas++] = (Rect){mi[i].x, mi[i].y, mi[i].width, mi[i].height};
-        if (mi) XRRFreeMonitors(mi);
-    }
-    if (!nareas) areas[nareas++] = (Rect){0, 0, DisplayWidth(X, DefaultScreen(X)), DisplayHeight(X, DefaultScreen(X))};
-}
-static int fullscreen_active(void) {
-    unsigned long n; int r = 0; Window *a = (Window *)prop(root, a_active, XA_WINDOW, &n);
-    if (a && *a) { Atom *s = (Atom *)prop(*a, a_state, XA_ATOM, &n); for (unsigned long i = 0; s && i < n; i++) r |= s[i] == a_full; if (s) XFree(s); }
-    if (a) XFree(a);
-    return r;
-}
-static void shape_input(void) {  // only the dog itself catches clicks; everything around it passes through
-    static const struct { int a, b; float r; } cap[] = {{ROOT, SPINE, .30f}, {SPINE, CHEST, .30f}, {CHEST, NECK2, .26f}, {NECK2, HEAD, .24f}, {HEAD, HEAD, .27f},
+// ---------------------------------------------------------------- what the pointer and the clock do, on any platform
+// The parts of the body that catch clicks, as squares in window pixels.
+#define NCAP 36
+static void hit_square(int i, float *x, float *y, float *r) {
+    static const struct { int a, b; float r; } cap[NCAP / 4] = {{ROOT, SPINE, .30f}, {SPINE, CHEST, .30f}, {CHEST, NECK2, .26f}, {NECK2, HEAD, .24f}, {HEAD, HEAD, .27f},
         {FL, FL + 3, .10f}, {FR, FR + 3, .10f}, {RL, RL + 3, .12f}, {RR, RR + 3, .12f}};
-    XRectangle r[40]; int n = 0;
-    for (unsigned i = 0; i < sizeof cap / sizeof *cap; i++)
-        for (int k = 0; k < 4; k++) {
-            float t = k / 3.f; V3 c = project(add(mul(wpos[cap[i].a], 1 - t), mul(wpos[cap[i].b], t))); float R = cap[i].r * K->capr * S;
-            r[n++] = (XRectangle){c.x - R, c.y - R, 2 * R, 2 * R};
-        }
-    XShapeCombineRectangles(X, win, ShapeInput, 0, 0, r, n, ShapeSet, Unsorted);
+    float t = (i % 4) / 3.f; int to = ngag && i / 4 == 4 ? TAIL4 : cap[i / 4].b;  // two-legged: from the neck up to the brow
+    V3 c = project(add(mul(wpos[cap[i / 4].a], 1 - t), mul(wpos[to], t)));
+    *x = c.x; *y = c.y; *r = cap[i / 4].r * K->capr * S;
 }
-static int menu(int x, int y) {  // tiny modal popup; returns the chosen row or -1
-    const char *it[] = {d.follow ? "Stop following" : "Follow my cursor", d.stay ? "Wander again" : "Stay here", d.st == SLEEP ? "Wake up" : "Go to sleep", ngag ? "Put on a show" : (int)K->dbl == CUTE ? "Do something cute" : "Belly rub", "Quit"};
-    int n = 5, rh = 30, mw = 170, mh = n * rh + 8, sel = -1, done = 0, sc = DefaultScreen(X); Rect a = area_at(x);
-    x = clampf(x, a.x, a.x + a.w - mw); y = clampf(y - mh, a.y, a.y + a.h - mh);
-    XSetWindowAttributes at = {.override_redirect = 1, .background_pixel = 0x26262a, .event_mask = ExposureMask};
-    Window m = XCreateWindow(X, root, x, y, mw, mh, 0, CopyFromParent, InputOutput, CopyFromParent, CWOverrideRedirect | CWBackPixel | CWEventMask, &at);
-    XMapRaised(X, m); XSync(X, 0);
-    if (XGrabPointer(X, m, 0, ButtonPressMask | PointerMotionMask, GrabModeAsync, GrabModeAsync, None, None, CurrentTime) != GrabSuccess) { XDestroyWindow(X, m); return -1; }
-    XftFont *f = XftFontOpenName(X, sc, "Ubuntu,sans-serif:size=11"); XftDraw *dr = XftDrawCreate(X, m, DefaultVisual(X, sc), DefaultColormap(X, sc));
-    XftColor fg; XRenderColor rc = {0xeeee, 0xeeee, 0xeeee, 0xffff}; XftColorAllocValue(X, DefaultVisual(X, sc), DefaultColormap(X, sc), &rc, &fg);
-    GC gc = XCreateGC(X, m, 0, 0);
-    for (int dirty = 1; !done;) {
-        if (dirty) for (int i = 0; i < n; i++) {
-            XSetForeground(X, gc, i == sel ? 0x8a4b22 : 0x26262a); XFillRectangle(X, m, gc, 4, 4 + i * rh, mw - 8, rh);
-            if (f) XftDrawStringUtf8(dr, &fg, f, 14, 4 + i * rh + 20, (const FcChar8 *)it[i], strlen(it[i]));
-        }
-        dirty = 0; XEvent e; XNextEvent(X, &e);
-        if (e.type == Expose && e.xexpose.window == m) dirty = 1;
-        if (e.type == MotionNotify || (e.type == ButtonPress && e.xbutton.window == m)) {
-            int ex = e.type == MotionNotify ? e.xmotion.x : e.xbutton.x, ey = e.type == MotionNotify ? e.xmotion.y : e.xbutton.y;
-            int s = ex >= 0 && ex < mw && ey >= 4 && ey < 4 + n * rh ? (ey - 4) / rh : -1; dirty = s != sel; sel = s;
-            if (e.type == ButtonPress) done = 1;
-        }
+static V3 face(void) { return project(wpos[ngag ? TAIL4 : HEAD]); }  // middle of the head: a two-legged pet's head joint is down at the neck, its brow is not
+static struct { int held, x, y, head; float offx, offy; double down, tap, last; unsigned frame; } ui;
+static void window_pos(int *x, int *y) { *x = (int)roundf(d.x) - W / 2; *y = (int)roundf(d.y + groundpx()) - H; }
+static void pointer_down(int x, int y) { ui.held = 1; ui.x = x; ui.y = y; ui.down = now(); ui.offx = d.x - x; ui.offy = d.y - y; }
+static void pointer_move(int x, int y) {
+    if (!ui.held) return;
+    curx = x; cury = y;
+    if (d.st != HELD && hypotf(x - ui.x, y - ui.y) > 8) go(HELD, 1e9f), d.vx = d.vy = 0, d.attention = 0;
+}
+static void pointer_up(int x, int y) {
+    if (!ui.held) return;
+    ui.held = 0;
+    if (d.st == HELD) { go(IDLE, 2); d.vx = clampf(d.vx, -8 * S, 8 * S); d.vy = clampf(d.vy, -6 * S, 6 * S); d.attention = 4; }
+    else if (now() - ui.down < .5) {
+        int wx, wy; window_pos(&wx, &wy); V3 h = face();
+        if (ui.tap && now() - ui.tap < .35) { ui.tap = 0; d.wagamp = 1; show_off(); }
+        else ui.tap = now(), ui.head = hypotf(x - wx - h.x, y - wy - h.y) < K->headr * S;
     }
-    XUngrabPointer(X, CurrentTime); XftDrawDestroy(dr); if (f) XftFontClose(X, f); XFreeGC(X, gc); XDestroyWindow(X, m); XFlush(X);
-    return sel;
+}
+enum { NMENU = 5 };
+#ifdef _WIN32
+#define LEAVE "Hide"  // the tray icon stays, to bring it back
+#else
+#define LEAVE "Quit"
+#endif
+static const char *menu_item(int i) {
+    const char *it[NMENU] = {d.follow ? "Stop following" : "Follow my cursor", d.stay ? "Wander again" : "Stay here", d.st == SLEEP ? "Wake up" : "Go to sleep", ngag ? "Put on a show" : (int)K->dbl == CUTE ? "Do something cute" : "Belly rub", LEAVE};
+    return it[i];
+}
+static int menu_pick(int m) {  // returns 1 for the last item
+    ui.last = now();
+    if (m == 0) d.follow = !d.follow, d.stay = 0, d.attention = 3, go(IDLE, .1f);
+    if (m == 1) { d.stay = !d.stay; d.follow = 0; go(d.stay ? SIT : IDLE, d.stay ? 8 : .5f); }
+    if (m == 2) { if (d.st != SLEEP) go(SLEEP, 600); else if (ngag) gag(G_WAKE); else go(BOW, 2.2f); }
+    if (m == 3) show_off();
+    return m == 4;
+}
+static void areas_changed(void) { float lo, hi; read_areas(); bounds(&lo, &hi); if (d.st != HELD) d.x = clampf(d.x, lo, hi); d.tx = clampf(d.tx, lo, hi); }
+static int wants_cursor(void) { return ui.frame % 4 == 0 || d.st == HELD; }
+static void cursor_at(int x, int y) {
+    if (abs(x - curx) + abs(y - cury) > 3 && hypotf(x - d.x, y - d.y + S) < 6 * S) d.attention = 3;
+    curx = x; cury = y;
+}
+static void tick(void) {  // advance to now and draw
+    double t = now(); float dt = clampf(t - ui.last, .001f, .1f); ui.last = t; ui.frame++;
+    if (ui.tap && t - ui.tap > .35) ui.tap = 0, tapped(ui.head);  // wait briefly in case it becomes a double tap
+    if (d.st == HELD) carry(curx + ui.offx, cury + ui.offy, dt);
+    Frame f = update(dt); draw(&f, dt);
+    if (chatty && ui.frame % 15 == 0) { int x, y; window_pos(&x, &y); V3 h = face(); fprintf(stderr, "head %d %d\n", x + (int)h.x, y + (int)h.y); }
+}
+// 1: every refresh while anything big moves, 2: every other when settled, 3: a slow tick when asleep
+static int pace(void) { return d.st == SLEEP && d.t > 3 ? (ngag ? 2 : 3) : (d.st == IDLE || d.st == SIT || d.st == LIE) && calm() && d.t > 1.5f && d.attention < 0 ? 2 : 1; }
+
+static GLuint fbo[2];  // [0] multisampled drawing target, [1] plain copy that can be read back
+static void target_init(void) {
+    GLuint rb[3]; glGenFramebuffers(2, fbo); glGenRenderbuffers(3, rb);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo[0]);
+    glBindRenderbuffer(GL_RENDERBUFFER, rb[0]); glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA8, W, H); glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, rb[0]);
+    glBindRenderbuffer(GL_RENDERBUFFER, rb[1]); glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_DEPTH_COMPONENT24, W, H); glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, rb[1]);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo[1]);
+    glBindRenderbuffer(GL_RENDERBUFFER, rb[2]); glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, W, H); glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, rb[2]);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo[0]);
+}
+static void target_read(GLenum format, void *px) {  // bottom row first, premultiplied alpha
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo[0]); glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo[1]);
+    glBlitFramebuffer(0, 0, W, H, 0, 0, W, H, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo[1]); glReadPixels(0, 0, W, H, format, GL_UNSIGNED_BYTE, px);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo[0]);
+}
+static int save_shot(const char *path, float at) {
+    target_init(); glEnable(GL_SCISSOR_TEST); glScissor(0, 0, 1, 1);  // the frames before the last only move the effects along
+    Frame f = update(1 / 60.f); for (float t = 1 / 60.f; t < at; t += 1 / 60.f) { if (nfx) draw(&f, 1 / 60.f); f = update(1 / 60.f); }  // effects advance as they are drawn
+    glDisable(GL_SCISSOR_TEST); draw(&f, 1 / 60.f); unsigned char *px = malloc(W * H * 4); target_read(GL_RGBA, px);
+    FILE *o = fopen(path, "wb"); if (!o) { perror(path); return 1; }
+    fprintf(o, "P6 %d %d 255\n", W, H);
+    for (int y = H - 1; y >= 0; y--) for (int x = 0; x < W; x++) { unsigned char *q = px + (y * W + x) * 4, c[3]; for (int k = 0; k < 3; k++) c[k] = clampf(q[k] + (255 - q[3]) * .82f, 0, 255); fwrite(c, 1, 3, o); }
+    free(px); return fclose(o) != 0;
 }
 
-static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
-static void nap(double s) { if (s > 0) { struct timespec t = {(time_t)s, (long)((s - (time_t)s) * 1e9)}; nanosleep(&t, 0); } }
+#ifdef _WIN32
+#include "win.c"
+#else
+#include "x11.c"
+#endif
 
 static int state_named(const char *s) { for (int i = 0; i < NSTATE; i++) if (!strcmp(s, names[i])) return i; fprintf(stderr, "unknown activity: %s\n", s); exit(2); }
 static void test_pet(const char *name) {
@@ -775,25 +822,62 @@ static void test_pet(const char *name) {
     assert(K->dbl >= 0 && K->dbl < NSTATE && K->napmax >= K->napmin);
 }
 static void test_bad(const unsigned char *good, size_t n, size_t keep, int at, int value, const char *want) {
-    char path[] = "/tmp/rottie-test-XXXXXX"; int fd = mkstemp(path); assert(fd >= 0);
     unsigned char *b = malloc(n); memcpy(b, good, n); if (at >= 0) memcpy(b + at, &value, 4);
-    assert(write(fd, b, keep) == (ssize_t)keep); close(fd); free(b);
-    const char *got = load_pet(path); unlink(path);
+    const char *got = parse_pet(b, keep);
     if (!got || !strstr(got, want)) { fprintf(stderr, "bad file: expected \"%s\", got \"%s\"\n", want, got ? got : "accepted"); exit(1); }
+    free(b);
+}
+// Two simulated hours per pet on two uneven screens, with random handling. Nothing may break, get stuck or leave the screens.
+static void soak(const char *name) {
+    static const Rect two[] = {{0, 0, 1920, 1080}, {1920, 200, 1366, 768}}; int seen[NSTATE + 1] = {0}; float lo, hi;
+    S = 230 / 1.733f; W = 3 * S; H = 3.05f * S; srand(7); memset(&d, 0, sizeof d); memcpy(areas, two, sizeof two); nareas = 2;
+    d.dir = 1; d.x = 960; d.y = floor_at(d.x); go(IDLE, 1);
+#define KEEP(cond) if (!(cond)) { fprintf(stderr, "%s: step %d, %s: broken: %s (x %.1f y %.1f t %.2f of %.2f)\n", name, i, names[d.st], #cond, d.x, d.y, d.t, d.dur); exit(1); }
+    for (int i = 0; i < 2 * 3600 * 60; i++) {
+        float dt = i % 5000 == 0 ? .1f : 1.f / refresh; int e = rand() % 6000, moved = 0;  // now and then a late frame
+        if (i % 100000 == 0) refresh = (float[]){60, 144, 30, 75, 240}[i / 100000 % 5];
+        if (i >= 3600 * 60) {  // left alone in the first hour, bothered in the second
+            if (e < 8) tapped(e & 1);
+            if (e == 8) show_off();
+            if (e == 9 || e == 10) menu_pick(e - 9);
+            if (e == 11) menu_pick(2);
+            if (e == 12) go(HELD, 1e9f), d.vx = d.vy = 0;
+            if (e == 13) { moved = 1; nareas = 3 - nareas; bounds(&lo, &hi); d.x = clampf(d.x, lo, hi); d.tx = clampf(d.tx, lo, hi); }  // a screen comes or goes
+            if (d.st == HELD) { carry(d.x + frand(-30, 30), d.y - frand(-6, 9), dt); if (e > 5900) { go(IDLE, 2); d.vx = frand(-8, 8) * S; d.vy = frand(-6, 6) * S; } }
+            if (e < 60) curx = frand(-100, 3400);
+        }
+        float y0 = d.y; int held = d.st == HELD;
+        Frame f = update(dt); seen[d.st]++; bounds(&lo, &hi);
+        KEEP(isfinite(d.x + d.y + d.vx + d.vy + f.yaw + f.height + f.roll + f.sink + f.breath + f.blink + f.shadow));
+        for (int b = 0; b < NB; b++) { const float *q = &f.pose.q[b].x; float n = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]; KEEP(fabsf(n - 1) < .02f); }
+        KEEP(d.st == HELD || (d.x >= lo - 1 && d.x <= hi + 1)); KEEP(d.y <= floor_at(d.x) + 1 || d.vy < 0); KEEP(d.t <= d.dur + .2f);
+        KEEP(held || moved || fabsf(d.y - y0) <= 2500 * dt + 2);  // hops and falls, never teleports
+        if (i == 3600 * 60) KEEP(seen[SLEEP] > 0);  // naps without being told to
+        KEEP(f.blink >= 0 && f.blink <= 1 && f.shadow >= 0 && f.shadow <= 1);
+    }
+    d.follow = 1; d.stay = 0; nareas = 2;  // it must come when following, from anywhere to anywhere
+    for (int k = 0; k < 20; k++) {
+        curx = k & 1 ? frand(200, 900) : frand(2400, 3100); go(IDLE, 5); int i = 0;
+        while (i < 60 * 40 && fabsf(curx - d.x) > 1.6f * S) update(1 / 60.f), i++;
+        if (i == 60 * 40) { fprintf(stderr, "%s does not follow: x %.0f cursor %d, %s\n", name, d.x, curx, names[d.st]); exit(1); }
+    }
+    for (int i = 0; i < NSTATE; i++) if (K->wander[i] > 0 || K->tricks[i] > 0 || i == SLEEP || i == HELD || i == (int)K->dbl) if (!seen[ngag && i == CUTE ? GAG : i]) { fprintf(stderr, "%s never does '%s'\n", name, names[i]); exit(1); }
+    refresh = 60;
 }
 static void selftest(void) {
-    char dir[4096], path[4400]; DIR *o = opendir(pet_path("", dir, sizeof dir)); int n = 0;
-    for (struct dirent *e; o && (e = readdir(o));) {
-        if (!strstr(e->d_name, ".pet")) continue;
-        snprintf(path, sizeof path, "%s%s", dir, e->d_name); const char *bad = load_pet(path);
-        if (bad) { fprintf(stderr, "%s: %s\n", path, bad); exit(1); }
-        test_pet(e->d_name);
-        if (ngag) { size_t z = H0->size; const unsigned char *g = (const unsigned char *)H0; int at = (const unsigned char *)gags - g; test_bad(g, z, z, at - 12, 0, "damaged"); test_bad(g, z, z, at - 8, 1 << 30, "damaged"); test_bad(g, z, z, at + 16, 1, "damaged"); test_bad(g, z, z, at + 44, 1 << 30, "damaged"); test_bad(g, z, z, (const unsigned char *)cuelist - g + 4, 99, "damaged"); }
-        printf("%s ok\n", e->d_name); n++;
+    char pets[32][64]; int n = list_pets(pets, 32); assert(n > 0);
+    for (int i = 0; i < n; i++) {
+        const char *bad = load_named(pets[i]);
+        if (bad) { fprintf(stderr, "%s: %s\n", pets[i], bad); exit(1); }
+        test_pet(pets[i]); soak(pets[i]);
+        if (ngag) {  // damage inside the block of clips
+            size_t z = H0->size; const unsigned char *g = (const unsigned char *)H0; int at = (const unsigned char *)gags - g;
+            test_bad(g, z, z, at - 12, 0, "damaged"); test_bad(g, z, z, at - 8, 1 << 30, "damaged"); test_bad(g, z, z, at + 16, 1, "damaged"); test_bad(g, z, z, at + 44, 1 << 30, "damaged"); test_bad(g, z, z, (const unsigned char *)cuelist - g + 4, 99, "damaged");
+        }
+        printf("%s ok\n", pets[i]);
     }
-    assert(n > 0);
     size_t z = H0->size; const Header *before = H0; const unsigned char *g = (const unsigned char *)H0;
-    assert(load_pet("/nonexistent.pet") && load_pet("/tmp"));
+    assert(load_named("nonexistent") && load_named("../pets/rottweiler") && load_pet("."));
     test_bad(g, z, 20, -1, 0, "not a pet"); test_bad(g, z, z, 0, 0, "not a pet"); test_bad(g, z, z, 4, 99, "another version");
     test_bad(g, z, z / 2, -1, 0, "truncated"); test_bad(g, z, z / 2, 8, z / 2, "truncated"); test_bad(g, z, z, 12, 70000, "damaged"); test_bad(g, z, z, 20, 27, "layout");
     test_bad(g, z, z, 12, 5, "damaged");  // indices past the end of the vertices
@@ -802,132 +886,46 @@ static void selftest(void) {
     test_bad(g, z, z, dbl, five_hundred, "damaged"); test_bad(g, z, z, dbl, nan_, "damaged"); test_bad(g, z, z, sizeof(Header), nan_, "damaged");
     test_bad(g, z, z, clip + 4, tiny, "damaged"); test_bad(g, z, z, clip + 4, nan_, "damaged"); test_bad(g, z, z, clip + 8, huge, "damaged"); test_bad(g, z, z, clip + 12, nan_, "damaged");
     assert(H0 == before);  // a bad file leaves the current pet in place
+    unsigned char *b = malloc(z), *same = malloc(z); memcpy(same, g, z); memcpy(b, g, z); srand(3);
+    for (int i = 0, end = sizeof(Header) + sizeof(Traits) + 4096; i < 150; i++) {  // random damage: refused, or harmless
+        int at = (i & 1 ? rand() % end : (int)((double)rand() / RAND_MAX * (z - 4))); memcpy(b + at, &(unsigned){rand() * 2u + (i & 1)}, 4);
+        if (!parse_pet(b, z)) for (int k = 0; k < 120; k++) { if (k == 60) go(k & 1 ? SIT : (int)K->dbl, 9); update(1 / 60.f); }
+        memcpy(b + at, same + at, 4);
+    }
+    assert(!parse_pet(same, z));
+    free(b);  // 'same' is the loaded pet now
     float v = 0, x = 0; for (int i = 0; i < 600; i++) x = spring(x, &v, 1, 7, 1 / 60.f);
     assert(fabsf(x - 1) < 1e-3f);
     puts("ok");
 }
 
 int main(int argc, char **argv) {
-    int size = 230, test = 0, together = 0; const char *shot = 0, *doing = 0, *pet = "rottweiler"; float at_t = 2;
+    int size = 230, test = 0; const char *shot = 0, *doing = 0; float at = 2; snprintf(petname, sizeof petname, "rottweiler");
+    platform_args(&argc, argv);
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--size") && i + 1 < argc) size = clampf(atoi(argv[++i]), 80, 800);
         else if (!strcmp(argv[i], "--do") && i + 1 < argc) doing = argv[++i];
-        else if (!strcmp(argv[i], "--pet") && i + 1 < argc) pet = argv[++i];
+        else if (!strcmp(argv[i], "--pet") && i + 1 < argc) snprintf(petname, sizeof petname, "%s", argv[++i]);
         else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
-        else if (!strcmp(argv[i], "--at") && i + 1 < argc) at_t = atof(argv[++i]);
-        else if (!strcmp(argv[i], "--together")) together = 1;
+        else if (!strcmp(argv[i], "--at") && i + 1 < argc) at = atof(argv[++i]);
         else if (!strcmp(argv[i], "--selftest")) test = 1;
         else { printf("usage: rottie [--pet NAME] [--size PIXELS] [--do ACTIVITY] [--together] [--selftest] [--shot FILE.ppm --at SECONDS]\n"); return strcmp(argv[i], "--help") != 0; }
     }
     if (test) { selftest(); return 0; }
-    char path[4400]; const char *bad = !*pet || strchr(pet, '/') || strlen(pet) > 100 ? "not a valid pet name" : load_pet(pet_path(pet, path, sizeof path));
-    if (bad) { fprintf(stderr, "rottie: pet '%s': %s\n", pet, bad); return 1; }
+    chatty = getenv("SNOUTLING_LOG") != 0;
+        const char *bad = load_named(petname);
+    if (bad) { char m[200]; snprintf(m, sizeof m, "pet '%.60s': %s", petname, bad); complain(m); return 1; }
+    int named = doing ? gag_named(doing) : -1; if (named < G_FALL || named == G_PET) named = -1;  // the others are ordinary activities
+    int start = doing && named < 0 ? state_named(doing) : IDLE;
     srand(shot ? 1 : time(0));
-    S = size / 1.733f; W = 3.0f * S; H = 3.05f * S;
-    if (!(X = XOpenDisplay(0))) { fprintf(stderr, "rottie: no X display\n"); return 1; }
-    XSetErrorHandler(xerr); root = DefaultRootWindow(X);
-    a_active = XInternAtom(X, "_NET_ACTIVE_WINDOW", 0); a_state = XInternAtom(X, "_NET_WM_STATE", 0); a_full = XInternAtom(X, "_NET_WM_STATE_FULLSCREEN", 0);
-    a_wa = XInternAtom(X, "_GTK_WORKAREAS_D0", 0);
-
-    EGLDisplay ed = eglGetDisplay((EGLNativeDisplayType)X); eglInitialize(ed, 0, 0); eglBindAPI(EGL_OPENGL_ES_API);
-    EGLint ca[] = {EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_DEPTH_SIZE, 16, EGL_SAMPLES, 4, EGL_NONE};
-    EGLConfig cf[64], cfg = 0; EGLint nc = 0; XVisualInfo vi = {0}; eglChooseConfig(ed, ca, cf, 64, &nc);
-    for (int i = 0; i < nc && !cfg; i++) {
-        EGLint id; eglGetConfigAttrib(ed, cf[i], EGL_NATIVE_VISUAL_ID, &id); XVisualInfo q = {.visualid = id}; int k; XVisualInfo *v = XGetVisualInfo(X, VisualIDMask, &q, &k);
-        if (v) { if (v->depth == 32) cfg = cf[i], vi = *v; XFree(v); }
-    }
-    if (!cfg) { fprintf(stderr, "rottie: no transparent OpenGL visual (is a compositor running?)\n"); return 1; }
-    char mark[128]; snprintf(mark, sizeof mark, "_ROTTIE_RUNNING%s%s", together ? "_" : "", together ? pet : "");  // with --together only the same pet is replaced
-    Atom one = XInternAtom(X, mark, 0);
-    XSetWindowAttributes wa = {.override_redirect = 1, .colormap = XCreateColormap(X, root, vi.visual, AllocNone), .event_mask = ButtonPressMask | ButtonReleaseMask | Button1MotionMask};
-    win = XCreateWindow(X, root, -W - 10, 0, W, H, 0, 32, InputOutput, vi.visual, CWOverrideRedirect | CWColormap | CWEventMask | CWBorderPixel | CWBackPixel, &wa);
-    XStoreName(X, win, "Rottie"); if (!shot) XSetSelectionOwner(X, one, win, CurrentTime);  // a new copy replaces a running one
-    EGLint cx[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE}; EGLContext ctx = eglCreateContext(ed, cfg, 0, cx);
-    EGLSurface sf = eglCreateWindowSurface(ed, cfg, win, 0);
-    if (!eglMakeCurrent(ed, sf, sf, ctx)) { fprintf(stderr, "rottie: cannot start OpenGL ES 3\n"); return 1; }
-    gl_init(); madvise((void *)H0, H0->size, MADV_DONTNEED);  // mesh and textures now live on the GPU
-    read_areas();
-    XRRScreenConfiguration *sc = XRRGetScreenInfo(X, root); if (sc) { float r = XRRConfigCurrentRate(sc); if (r >= 30) refresh = r; XRRFreeScreenConfigInfo(sc); }
-
+    S = size * (shot ? 1 : screen_scale()) / 1.733f; W = 3.0f * S; H = 3.05f * S;
+    if ((bad = platform_start(shot != 0))) { complain(bad); return 1; }
+    gl_init(); read_areas();
     d.dir = 1; d.x = areas[0].x + areas[0].w / 2.f; d.y = floor_at(d.x); d.yaw = 48; d.nextblink = 2; go(IDLE, 3);
-    int named = doing ? gag_named(doing) : -1;
-    if (named >= G_FALL && named != G_PET) { gag(named); if (shot) d.dur = 1e3f; }
-    else if (doing) { int s = state_named(doing); if (s == WALK || s == RUN) { float lo, hi; bounds(&lo, &hi); go_to(hi - d.x > d.x - lo ? hi : lo, s); } else go(s, shot ? 1e3f : 6); if (shot && (s == SHAKE || s == JUMP || s == SPIN || s == PAW || s == PET)) d.dur = 3; if (s == CUTE) act(s); }
-    if (shot) {
-        Frame f; nfx = 0; const float tick = 1 / 60.f; int frames = (int)(at_t * 60);
-        for (int i = 0; i <= frames; i++) { f = update(tick); if (nfx && i < frames) draw(&f, tick); }  // effects advance as they are drawn
-        GLuint fb[2], rb[3]; glGenFramebuffers(2, fb); glGenRenderbuffers(3, rb);
-        glBindFramebuffer(GL_FRAMEBUFFER, fb[0]);
-        glBindRenderbuffer(GL_RENDERBUFFER, rb[0]); glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA8, W, H); glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, rb[0]);
-        glBindRenderbuffer(GL_RENDERBUFFER, rb[1]); glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_DEPTH_COMPONENT24, W, H); glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, rb[1]);
-        draw(&f, tick);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fb[1]); glBindRenderbuffer(GL_RENDERBUFFER, rb[2]); glRenderbufferStorage(GL_RENDERBUFFER, GL_RGBA8, W, H); glFramebufferRenderbuffer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, rb[2]);
-        glBlitFramebuffer(0, 0, W, H, 0, 0, W, H, GL_COLOR_BUFFER_BIT, GL_NEAREST); glBindFramebuffer(GL_READ_FRAMEBUFFER, fb[1]);
-        unsigned char *px = malloc(W * H * 4); glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, px);
-        FILE *o = fopen(shot, "wb"); if (!o) { perror(shot); return 1; }
-        fprintf(o, "P6 %d %d 255\n", W, H);
-        for (int y = H - 1; y >= 0; y--) for (int x = 0; x < W; x++) { unsigned char *q = px + (y * W + x) * 4, c[3]; for (int k = 0; k < 3; k++) c[k] = clampf(q[k] + (255 - q[3]) * .82f, 0, 255); fwrite(c, 1, 3, o); }
-        fclose(o); return 0;
-    }
-
-    XRRSelectInput(X, root, RRScreenChangeNotifyMask); XSelectInput(X, root, PropertyChangeMask);
-    int hidden = 1, held = 0, pressx = 0, pressy = 0, interval = -1, frame = 0; float offx = 0, offy = 0; double last = now(), presst = 0, tapt = 0, check = 0; int taphead = 0, wx = 1 << 30, wy = 0;
-    for (;;) {
-        while (XPending(X)) {
-            XEvent e; XNextEvent(X, &e);
-            if (e.type == PropertyNotify && e.xproperty.atom == a_wa) read_areas();
-            else if (e.type == ButtonPress && e.xbutton.button == 1) { held = 1; pressx = e.xbutton.x_root; pressy = e.xbutton.y_root; presst = now(); offx = d.x - pressx; offy = d.y - pressy; }
-            else if (e.type == MotionNotify && held) {
-                curx = e.xmotion.x_root; cury = e.xmotion.y_root;
-                if (d.st != HELD && hypotf(curx - pressx, cury - pressy) > 8) go(HELD, 1e9f), d.vx = d.vy = 0, d.attention = 0;
-            } else if (e.type == ButtonRelease && e.xbutton.button == 1) {
-                held = 0;
-                if (d.st == HELD) { go(IDLE, 2); d.vx = clampf(d.vx, -8 * S, 8 * S); d.vy = clampf(d.vy, -6 * S, 6 * S); d.attention = 4; }
-                else if (now() - presst < .5) {
-                    V3 h = project(wpos[HEAD]); int head = hypotf(e.xbutton.x - h.x, e.xbutton.y - h.y) < K->headr * S;
-                    if (tapt && now() - tapt < .35) { tapt = 0; d.wagamp = 1; show_off(); }
-                    else tapt = now(), taphead = head;
-                }
-            } else if (e.type == ButtonPress && e.xbutton.button == 3) {
-                int m = menu(e.xbutton.x_root, e.xbutton.y_root); last = now();
-                if (m == 0) d.follow = !d.follow, d.stay = 0, d.attention = 3, go(IDLE, .1f);
-                if (m == 1) { d.stay = !d.stay; d.follow = 0; go(d.stay ? SIT : IDLE, d.stay ? 8 : .5f); }
-                if (m == 2) { if (d.st == SLEEP && ngag) gag(G_WAKE); else if (d.st == SLEEP) go(BOW, 2.2f); else go(SLEEP, 600); }
-                if (m == 3) show_off();
-                if (m == 4) { XCloseDisplay(X); return 0; }
-            } else if (e.type == SelectionClear) return 3;  // replaced by a newer copy, which is not the same as Quit
-            else XRRUpdateConfiguration(&e);
-        }
-        double t = now();
-        if (tapt && t - tapt > .35) tapt = 0, tapped(taphead);  // wait briefly in case it becomes a double tap
-        if (t > check) {
-            check = t + 1; int fs = fullscreen_active();
-            if (fs != hidden) { hidden = fs; if (hidden) XUnmapWindow(X, win); else { XMapRaised(X, win); wx = 1 << 30; } }
-            if (!hidden) XRaiseWindow(X, win);
-        }
-        if (hidden) { XFlush(X); nap(1); last = now(); continue; }
-
-        float dt = t - last; last = t; dt = clampf(dt, .001f, .1f);
-        if (frame % 4 == 0 || d.st == HELD) {
-            Window a, b; int rx_, ry_, x_, y_; unsigned m; XQueryPointer(X, root, &a, &b, &rx_, &ry_, &x_, &y_, &m);
-            float near = hypotf(rx_ - d.x, ry_ - d.y + S);
-            if (abs(rx_ - curx) + abs(ry_ - cury) > 3 && near < 6 * S) d.attention = 3;
-            curx = rx_; cury = ry_;
-        }
-        if (d.st == HELD) {
-            float nx = curx + offx, ny = fminf(cury + offy, floor_at(nx)), k = 1 - expf(-12 * dt);
-            d.vx += ((nx - d.x) / dt - d.vx) * k; d.vy += ((ny - d.y) / dt - d.vy) * k; d.x = nx; d.y = ny;
-        }
-        Frame f = update(dt); draw(&f, dt);
-        if (frame % 6 == 0) shape_input();
-        int px = (int)roundf(d.x) - W / 2, py = (int)roundf(d.y + groundpx()) - H;
-        if (px != wx || py != wy) XMoveWindow(X, win, wx = px, wy = py);
-        // full rate while anything big moves, half rate when settled, a slow tick when asleep
-        int want = d.st == SLEEP && d.t > 3 ? (ngag ? 2 : 3) : (d.st == IDLE || d.st == SIT || d.st == LIE) && calm() && d.t > 1.5f && d.attention < 0 ? 2 : 1;
-        if (want != interval) eglSwapInterval(ed, (interval = want) == 2 ? 2 : 1);
-        eglSwapBuffers(ed, sf); frame++;
-        // wait out the slot, waking early only for real input (vsync notices share this connection)
-        double end = t + (want == 3 ? 1 / 12. : .6 * want / refresh), left;  // also guards against drivers that ignore vsync
-        while (!XPending(X) && (left = end - now()) > .001) { struct pollfd pf = {ConnectionNumber(X), POLLIN, 0}; poll(&pf, 1, (int)(left * 1000)); }
-    }
+    if (named >= 0) { gag(named); if (shot) d.dur = 1e3f; }
+    else if (start == WALK || start == RUN) { float lo, hi; bounds(&lo, &hi); go_to(hi - d.x > d.x - lo ? hi : lo, start); }
+    else if (start == CUTE) act(start);
+    else if (doing) go(start, !shot ? 6 : start == SHAKE || start == JUMP || start == SPIN || start == PAW || start == PET ? 3 : 1e3f);
+    if (shot) return save_shot(shot, at);
+    ui.last = now(); return platform_run();
 }

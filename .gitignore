@@ -1,3 +1,8 @@
 /rottie
 /assets/
 __pycache__/
+/rottie-asan
+/snoutling.exe
+/snoutling.pdb
+/win.res
+/dist/

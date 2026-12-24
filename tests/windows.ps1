@@ -1,0 +1,73 @@
+# Runs the real program on a Windows desktop: renders, live window, clicks, replacement, tray settings, quit.
+param([string]$Dir)
+$ErrorActionPreference = 'Stop'
+Add-Type -ReferencedAssemblies System.Drawing @'
+using System; using System.Runtime.InteropServices; using System.Drawing;
+public static class U {
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, int d, IntPtr e);
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
+  [DllImport("dwmapi.dll")] public static extern int DwmFlush();
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  public struct RECT { public int L, T, R, B; } public struct POINT { public int X, Y; }
+}
+'@
+[void][U]::SetProcessDPIAware()
+$exe = Join-Path $Dir 'snoutling.exe'; $out = Join-Path $Dir 'out'; New-Item -Force -ItemType Directory $out | Out-Null
+function Check($ok, $what) { if ($ok) { "PASS  $what" } else { "FAIL  $what"; $script:failed = $true } }
+function Pet { [U]::FindWindow('SnoutlingPet', [NullString]::Value) }
+function Box { $r = New-Object U+RECT; [void][U]::GetWindowRect((Pet), [ref]$r); $r }
+function Snap($name) {
+  $s = [System.Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object Drawing.Bitmap $s.Width, $s.Height
+  $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($s.Left, $s.Top, 0, 0, $i.Size); $i.Save("$out\$name.png"); $g.Dispose(); $i.Dispose()
+}
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+function Start-Pet($a, $log) { $s = Start-Process $exe -ArgumentList $a -PassThru -RedirectStandardError "$out\$log.txt"; $null = $s.Handle; $s }  # touching Handle keeps the exit code readable
+function Click($x, $y) { [void][U]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 300; [U]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 40; [U]::mouse_event(4,0,0,0,0) }
+
+$p = Start-Process $exe -ArgumentList '--selftest' -PassThru -Wait -RedirectStandardOutput "$out\selftest.txt"; Check ($p.ExitCode -eq 0) "self-test (exit $($p.ExitCode))"; if ($p.ExitCode) { Get-Content "$out\selftest.txt"; exit 1 }
+$pets = Get-ChildItem (Join-Path $Dir 'pets') -Filter *.pet | ForEach-Object BaseName; Check ($pets.Count -ge 8) "$($pets.Count) pets installed"
+foreach ($pet in $pets) { $bad = foreach ($do in 'walk', 'sit', 'sleep', 'jump') { $p = Start-Process $exe -ArgumentList "--pet $pet --do $do --at 1 --shot `"$out\$pet-$do.ppm`"" -PassThru -Wait -RedirectStandardError "$out\shot.txt"; if ($p.ExitCode) { "$do exit $($p.ExitCode)" } }; Check (-not $bad) "render $pet $bad" }
+
+$n = foreach ($i in 1..60) { $c = [Diagnostics.Stopwatch]::StartNew(); [void][U]::DwmFlush(); $c.Elapsed.TotalMilliseconds }; "INFO  this machine's own refresh without any pet: median $(($n | Sort-Object)[30]) ms"
+$env:SNOUTLING_LOG = '1'
+$a = Start-Pet '--pet maine-coon --do walk' 'walk'; Start-Sleep 3; $b1 = Box; Snap 'walk'; Start-Sleep 1; $b2 = Box
+Check ((Pet) -ne 0 -and [U]::IsWindowVisible((Pet))) 'window shows'
+Check ($b1.L -ne $b2.L) "walks ($($b1.L) -> $($b2.L))"
+# small enough to draw quickly without a graphics card, so this shows the pacing itself
+$s = Start-Pet '--pet rottweiler --size 80 --do walk' 'small'; Start-Sleep 5
+$b = Start-Pet '--pet rottweiler --do sit' 'sit'; Start-Sleep 2
+Check ($a.HasExited -and -not $b.HasExited) 'new copy replaces the old one'
+$r = Box; $w = $r.R - $r.L; $h = $r.B - $r.T; $x = $r.L + [int]($w * .5); $y = $r.T + [int]($h * .6)
+[void][U]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 400; [U]::mouse_event(8,0,0,0,0); [U]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; Snap 'pet-menu'
+[System.Windows.Forms.SendKeys]::SendWait('{DOWN}{DOWN}{ENTER}'); Start-Sleep -Milliseconds 500  # Stay here
+[void][U]::SetCursorPos($r.L + 4, $r.T + 4); Start-Sleep -Milliseconds 400; $q = New-Object U+POINT; $q.X = $r.L + 4; $q.Y = $r.T + 4
+Check ([U]::WindowFromPoint($q) -ne (Pet)) 'empty corner lets clicks through'
+[void][U]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 400; $q.X = $x; $q.Y = $y
+Check ([U]::WindowFromPoint($q) -eq (Pet)) 'body catches clicks'
+Click $x $y; Start-Sleep -Milliseconds 900; Snap 'tap'
+Start-Sleep 3; $r = Box; $x = $r.L + [int]($w * .5); $y = $r.T + [int]($h * .6)
+[void][U]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 300; [U]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 60
+foreach ($i in 1..15) { [void][U]::SetCursorPos($x, $y - 15 * $i); Start-Sleep -Milliseconds 25 }
+Start-Sleep -Milliseconds 300; $up = Box; Snap 'drag'; [U]::mouse_event(4,0,0,0,0); Start-Sleep 2; $down = Box
+Check ($up.T -lt $r.T - 100) "drag lifts it ($($r.T) -> $($up.T))"; Check ([math]::Abs($down.T - $r.T) -le 2) "falls back to the floor ($($down.T))"
+[void][U]::PostMessage((Pet), 0x8002, [IntPtr]1, [IntPtr]0x0202); Start-Sleep 1; Snap 'tray-menu'
+[System.Windows.Forms.SendKeys]::SendWait('{DOWN}{ENTER}'); Start-Sleep 1
+Check (-not [U]::IsWindowVisible((Pet)) -and -not $b.HasExited) 'tray menu switches the pet off'
+Check ((Get-ItemProperty HKCU:\Software\Snoutling).Off -eq 1) 'off is remembered'
+$c = Start-Pet '--login' 'login'; Start-Sleep 2; Check (-not $c.HasExited -and -not [U]::IsWindowVisible((Pet))) 'stays off at login'
+$t0 = $c.TotalProcessorTime.TotalMilliseconds; Start-Sleep 3; $c.Refresh(); Check (($c.TotalProcessorTime.TotalMilliseconds - $t0) -lt 60) 'uses no CPU while off'
+$e = Start-Pet '--do sleep' 'sleep'; Start-Sleep 2; Check ([U]::IsWindowVisible((Pet))) 'starting it by hand switches it on'
+$e.Refresh(); "INFO  private memory $([int]($e.PrivateMemorySize64 / 1MB)) MB, working set $([int]($e.WorkingSet64 / 1MB)) MB"
+[void][U]::PostMessage((Pet), 0x10, 0, 0); [void]$e.WaitForExit(3000); Check ($e.HasExited -and $e.ExitCode -eq 0) "closes cleanly (exited $($e.HasExited), code $($e.ExitCode))"
+foreach ($l in 'small', 'walk', 'sit') { foreach ($c in 1, 2) {
+  $n = @(Get-Content "$out\$l.txt" | Where-Object { $_ -match '^\S+ [\d.]+ [\d.]+ ' } | ForEach-Object { [double]($_.Split(' ')[$c]) } | Sort-Object)
+  if ($n.Count) { "INFO  $l $(('', 'drawing', 'whole frame')[$c]): median $($n[[int]($n.Count/2)]) ms of $($n.Count) frames" }
+} }
+$did = Get-Content "$out\sit.txt" | Where-Object { $_ -like 'state *' } | ForEach-Object { $_.Substring(6) }; "INFO  the pet did: $did"
+Check ($did -contains 'held') 'drag was felt as being picked up'; Check ($did.Count -ge 4) 'tap started something'
+if ($script:failed) { exit 1 }
