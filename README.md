@@ -5,12 +5,14 @@ Realistic pets that live on your Windows or Linux desktop. They wander about, cl
 ![Pets walking along the screen and on top of windows](docs/demo.gif)
 
 - **Eight animals:** Rottweiler, golden retriever, dachshund, arctic wolf, snow leopard, jaguar, river otter and Maine Coon. Have one, or several at once.
+- **Two cartoon characters:** Grumbo, a bog ogre with no manners, and Yuvraj, who sees things in his smart glasses. Each has a set of gags.
 - **They use your windows:** they leap onto title bars, ride along when you move a window, and fall when you close it.
 - **They have moods:** they get tired and nap more at night, warm up to you the more you pet them, greet you when you come back, and sulk if you bother them too much.
 - **Light:** one small native program, no browser or Electron. About 45 MB of memory and 3% of one CPU core per pet on the author's laptop.
 - **Private:** no network access, no accounts, no tracking.
 
-![All eight pets](docs/pets.png)
+![All eight animals](docs/pets.png)
+![Grumbo and Yuvraj](docs/characters.png)
 
 ## Install
 
@@ -49,12 +51,14 @@ On Windows, with [MinGW-w64](https://www.mingw-w64.org/) (for example from MSYS2
 | You do | It does |
 |---|---|
 | Tap the head | Enjoys being petted |
-| Tap the body | A random trick. Dogs: jump, paw (not the dachshund), bow, spin, shake, sit. Cat: jump, stretch, groom, sit, stand up and paw the air. Wolf: jump, bow, shake, sit, howl. Snow leopard: jump, stretch, sit, pounce. Jaguar: jump, stretch, sit, roll over. Otter: jump, stretch, spin, sit, roll onto its back |
-| Double-tap | Dogs and jaguar: roll over for a belly rub. Otter: lies on its back with its paws on its chest. Cat: stands up and paws the air. Wolf: howls. Snow leopard: pounces |
-| Drag, then let go | Gets picked up, then falls or is thrown. Drop it on a window and it stays there |
+| Tap the body | A random trick. Dogs: jump, paw (not the dachshund), bow, spin, shake, sit. Cat: jump, stretch, groom, sit, stand up and paw the air. Wolf: jump, bow, shake, sit, howl. Snow leopard: jump, stretch, sit, pounce. Jaguar: jump, stretch, sit, roll over. Otter: jump, stretch, spin, sit, roll onto its back. Grumbo and Yuvraj: one of their gags |
+| Double-tap | Dogs and jaguar: roll over for a belly rub. Otter: lies on its back with its paws on its chest. Cat: stands up and paws the air. Wolf: howls. Snow leopard: pounces. Grumbo and Yuvraj: the big show |
+| Drag, then let go | Gets picked up, then falls or is thrown. Drop it on a window and it stays there. Grumbo lands on his face, Yuvraj like a superhero |
 | Right-click | Menu: follow cursor, stay, sleep, a trick, and quit (Linux) or hide (Windows) |
 
 Two pets that meet may sniff each other, play tag or nap side by side.
+
+Gags for `--do`: Grumbo has `show drum dance guitar flex burp toot scratch sneeze trip pick`, Yuvraj has `show swipe dodge type dance guitar glitch tangle chai`; both also have `wake` and `land`.
 
 Options: `--join` (run next to the other pets), `--size 300` (height in pixels, default 230), `--do sleep` (start with an activity).
 
@@ -69,7 +73,7 @@ The program looks for `pets/` next to itself and loads only the chosen file.
 
 The finished pet files are included. `make pets` downloads the source models into `assets/` and rebuilds them with `bake.py` (needs `uv`). You can also [add your own](#add-your-own-pet).
 
-| Pet | `--pet` | Source, all CC0 1.0 |
+| Pet | `--pet` | Source, CC0 1.0 unless noted |
 |---|---|---|
 | Rottweiler | `rottweiler` | Model from mint.gg; skeleton motion from the [grab3d.com Labrador](https://grab3d.com/models/animals/labrador-retriever/) |
 | Golden retriever | `golden-retriever` | [grab3d.com](https://grab3d.com/models/animals/golden-retriever/) |
@@ -79,6 +83,8 @@ The finished pet files are included. `make pets` downloads the source models int
 | Jaguar | `jaguar` | [grab3d.com](https://grab3d.com/models/animals/jaguar/) |
 | River otter | `river-otter` | [grab3d.com](https://grab3d.com/models/animals/river-otter/) |
 | Maine Coon | `maine-coon` | [grab3d.com](https://grab3d.com/models/animals/maine-coon-cat/) |
+| Grumbo | `grumbo` | Original character, sculpted and animated by `grumbo()` in `bake.py`; MIT |
+| Yuvraj | `yuvraj` | Cartoon of a real person, sculpted and animated by `yuvraj.py`; MIT |
 
 ## Add your own pet
 
@@ -155,4 +161,4 @@ Tested on every version from 46 to 51 with `tests/extension.py` (needs Docker).
 
 ## License
 
-Code: [MIT](LICENSE). The pet models are CC0 1.0.
+Code: [MIT](LICENSE). The animal models are CC0 1.0. Grumbo and Yuvraj, models and animations: MIT, copyright 2026 Maninder Singh.

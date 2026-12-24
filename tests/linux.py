@@ -6,6 +6,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); EXE = ROOT +
 PETS = sorted(f[:-4] for f in os.listdir(ROOT + "/pets") if f.endswith(".pet"))
 STATES = "idle walk run sit lie sleep bow paw shake sniff jump spin belly pet held groom cute".split()
 SW, SH = 1600, 900
+def gags(pet):  # the clips of a two-legged pet, from the last block of its file
+    b = open(f"{ROOT}/pets/{pet}.pet", "rb").read(); k = b.rfind(b"GAGS")
+    return [b[k + 12 + 48 * i:][:16].split(b"\0")[0].decode() for i in range(int.from_bytes(b[k + 4:k + 8], "little"))] if k > 0 else []
 
 def screen(n):  # -noreset: otherwise it turns programs away for a moment whenever the last one leaves
     srv = ["Xvfb", f":{n}", "-screen", "0", f"{SW}x{SH}x24", "-noreset"] if shutil.which("Xvfb") else ["Xephyr", f":{n}", "-screen", f"{SW}x{SH}", "-no-host-grab"]
@@ -63,10 +66,10 @@ class Live:
         x, y, w, h, i = s.box(); time.sleep(1); body = s.spot()
         s.check(s.over(x + 4, y + 4) != i, "empty corner lets clicks through"); s.check(s.over(*body) == i, "body catches clicks")
         s.reacts(lambda: s.mouse("mousemove", *s.head(), "click", 1), ["pet"], "tap on the head pets it")
-        time.sleep(1); s.reacts(lambda: s.mouse("mousemove", *s.spot(), "click", 1), set(STATES) - {"idle", "pet", "held"}, "tap on the body starts a trick")
+        time.sleep(1); s.reacts(lambda: s.mouse("mousemove", *s.spot(), "click", 1), set(STATES) - {"idle", "pet", "held"} | {"gag"}, "tap on the body starts a trick")
         s.until(lambda: s.states()[-1] in ("idle", "sit", "lie"), 8); s.menu(1); s.check(s.until(lambda: s.states()[-1] == "sit", 3), "menu: stay here"); time.sleep(1); xy = s.spot(); n = len(s.states())
         s.mouse("mousemove", *xy, "click", "--repeat", 2, "--delay", 90, 1); time.sleep(.8); dbl = (s.states()[n:] or ["nothing"])[0]
-        s.check(dbl in ("belly", "cute", "bow", "jump"), f"double tap: {dbl}")
+        s.check(dbl in ("belly", "cute", "bow", "jump", "gag"), f"double tap: {dbl}")
         for _ in range(3):  # it may still be getting up, so grab again after a miss
             s.until(lambda: s.states()[-1] in ("idle", "sit", "lie"), 9); time.sleep(.6); floor = s.box()[1]; xy = s.spot(); s.mouse("mousemove", *xy, "mousedown", 1, "mousemove", xy[0] + 12, xy[1] - 12)
             if s.until(lambda: s.states()[-1] == "held", 1): break
@@ -77,7 +80,7 @@ class Live:
         time.sleep(1); s.check(s.rightclick(), "right click opens the menu")
         s.mouse("mousemove", 5, 5, "click", 1, "sleep", .3); s.check(not s.popup() and p.poll() is None, "click elsewhere closes the menu")
         s.reacts(lambda: s.menu(2), ["sleep"], "menu: go to sleep")
-        time.sleep(1.5); s.reacts(lambda: s.mouse("mousemove", *s.spot(), "click", 1), ["idle"], "tap wakes it up")
+        time.sleep(1.5); s.reacts(lambda: s.mouse("mousemove", *s.spot(), "click", 1), ["idle", "gag"], "tap wakes it up")
         s.menu(0); far = 100 if s.box()[0] > SW / 2 - w / 2 else SW - 100; was = s.box()[0]; s.mouse("mousemove", far, 300)
         s.check(s.until(lambda: abs(s.box()[0] + w / 2 - far) < abs(was + w / 2 - far) - 150, 9), "follows the cursor")
         q = s.start("--do", "walk"); s.until(lambda: p.poll() is not None, 5); s.check(p.poll() == 3 and q.poll() is None, f"a new copy replaces it (exit {p.poll()})")
@@ -158,7 +161,7 @@ if __name__ == "__main__":
     pets = sys.argv[1:] or PETS; many = max(2, min(4, (os.cpu_count() or 2) // 2))
     x, env = screen(89)
     with cf.ThreadPoolExecutor(many) as ex:
-        bad = [b for r in ex.map(lambda j: look(j, env), [(p, s) for p in pets for s in STATES if s not in ("held", "groom", "cute")]) for b in r]
+        bad = [b for r in ex.map(lambda j: look(j, env), [(p, s) for p in pets for s in dict.fromkeys(STATES + gags(p)) if s not in ("held", "groom", "cute", "fall")]) for b in r]
         print("\n".join("FAIL  " + b for b in bad) or f"PASS  {len(pets)} pets drawn whole in every activity", flush=True); x.terminate(); x.wait()
         both = [ex.submit(live, (90 + i, p)) for i, p in enumerate(pets)] + [ex.submit(company, (110 + i, p)) for i, p in enumerate(pets[:3])]
         fails = len(bad) + sum(f.result() for f in both)
