@@ -20,6 +20,8 @@ Get the file for your system from the [latest release](https://github.com/Yuvraj
 "Windows protected your PC"; click **More info**, then **Run anyway**. A paw appears in the system tray: click it to show or hide the pet, tick the pets you want,
 or start it with Windows. Windows 11 may tuck the paw behind the **^** arrow; drag it out to keep it in view. Needs a graphics driver with OpenGL 3.3.
 
+Work computers and PCs with Smart App Control may block Snoutling because it is not signed. Please use a personal computer, and don't turn off security features to run it.
+
 **Ubuntu 22.04+ and Debian 12+:** `sudo apt install ./snoutling_*_amd64.deb`, then start Snoutling from your applications.
 
 **Other Linux (64-bit Intel or AMD):** unpack `snoutling-linux-x64.tar.gz` and run `./install.sh` in it; `./install.sh --uninstall` removes it.
@@ -65,8 +67,7 @@ Options: `--join` (run next to the other pets), `--size 300` (height in pixels, 
 Everything specific to one animal is in `pets/NAME.pet`: model, skeleton, walk and run, postures, coat, speeds and habits.
 The program looks for `pets/` next to itself and loads only the chosen file.
 
-The finished pet files are included. `make pets` downloads the source models into `assets/` and rebuilds them with `bake.py` (needs `uv`). To add a four-legged pet,
-add its rigged model to `assets:` in the Makefile, then in `bake.py` write a table of traits and postures like `WOLF` and add an entry to `RIGS` that matches its joints to the common skeleton.
+The finished pet files are included. `make pets` downloads the source models into `assets/` and rebuilds them with `bake.py` (needs `uv`). You can also [add your own](#add-your-own-pet).
 
 | Pet | `--pet` | Source, all CC0 1.0 |
 |---|---|---|
@@ -78,6 +79,66 @@ add its rigged model to `assets:` in the Makefile, then in `bake.py` write a tab
 | Jaguar | `jaguar` | [grab3d.com](https://grab3d.com/models/animals/jaguar/) |
 | River otter | `river-otter` | [grab3d.com](https://grab3d.com/models/animals/river-otter/) |
 | Maine Coon | `maine-coon` | [grab3d.com](https://grab3d.com/models/animals/maine-coon-cat/) |
+
+## Add your own pet
+
+**If you have a `.pet` file,** copy it into the `pets` folder and start Snoutling again; it appears in the list of pets. Name it in lower case with hyphens, such as `my-cat.pet`.
+The folder is next to `snoutling.exe` on Windows, `/usr/lib/snoutling/pets` with the `.deb`, and `pets/` here in the source.
+
+**To make one,** you need the source on Linux, [`uv`](https://docs.astral.sh/uv/), some Python, and a four-legged 3D model that:
+
+- is a `.glb` file with one mesh, a color texture and **a skeleton (rigged)**, with animations named `walk` and `run`
+- has a license that lets you use it, and share it if you plan to
+
+The rigged animals on [grab3d.com](https://grab3d.com/models/animals/) are CC0 and fit; not every animal there has a rigged version. This example makes a Labrador:
+
+1. **Get the model.** Run `make assets` once. It downloads the models of the included pets, and the Labrador is among them. For another animal, save its model as `assets/NAME-rigged.glb`.
+
+2. **List its joints and animations:**
+
+       python3 - assets/labrador-retriever-rigged.glb <<'END'
+       import json, struct, sys
+       b = open(sys.argv[1], "rb").read(); j = json.loads(b[20:20 + struct.unpack("<I", b[12:16])[0]])
+       print(*[j["nodes"][i]["name"] for i in j["skins"][0]["joints"]], sep="\n")
+       print("animations:", *[a["name"] for a in j["animations"]])
+       END
+
+3. **Describe its character** in `bake.py`, below the table of the most similar pet (`DOG`, `GOLDEN`, `WOLF`, `CAT`, `JAGUAR`, ...), changing only what differs:
+
+       LABRADOR = GOLDEN | dict(
+           traits=GOLDEN["traits"] | dict(eye1_x=.088, eye1_y=.70, eye2_x=-.088, eye2_y=.70, lid_r=.085, lid_g=.035, lid_b=.02),
+           postures=GOLDEN["postures"] | dict(sit=GOLDEN["postures"]["sit"] | dict(y=-.74)))
+
+   `eye1_*` and `eye2_*` say where the eyes are, so the eyelids close in the right place: `x` is sideways, `y` is up, and the ground is at -.864. `lid_*` is the color of the eyelids.
+   `postures` lowers it a little more when it sits, because its legs are shorter.
+
+4. **Match its joints** in `RIGS`, further down. `src` lists 28 joints in this order: hips, spine, chest, two for the neck, head, left ear, right ear, three for the tail, then four for each leg
+   (front left, front right, rear left, rear right, each from the top down), and the tip of the tail. Use `None` for ears the skeleton does not have.
+
+       "labrador-retriever": dict(
+           out="labrador", pet=LABRADOR, scale=2.35,
+           src=["hips", "spine2", "chest", "neck1", "neck2", "head", None, None, "tail1", "tail2", "tail4",
+                *limbs("clavicle.{0} frontLwr.{0} frontHorselink.{0} frontToe.{0}", "rearUpr.{0} rearLwr.{0} rearHorselink.{0} rearToe.{0}"), "tail_04"]),
+
+   `{0}` stands for `L` and `R`. `scale` sets the size. `out` is the pet's name; without it, the name of the model is used.
+
+5. **Build, look and test:**
+
+       uv run --with numpy --with scipy --with pillow --with meshoptimizer --with xatlas bake.py labrador
+       make
+       ./rottie --pet labrador --do sit     # also try: walk run lie sleep bow belly
+       ./rottie --selftest --pet labrador
+
+If something looks wrong:
+
+| You see | Try |
+|---|---|
+| `KeyError` with a joint's name | That name is not in the list from step 2 |
+| Eyelids on the nose or forehead | Change `eye1_y` and `eye2_y` |
+| Floats or sinks when sitting or lying, or the self-test says `posture ... misses` | Change `y` of that posture; posture 0 is sit, 1 lie, 2 sleep, 3 bow |
+| Skin tears or stretches | A joint is matched to the wrong place; compare with a similar animal in `RIGS` |
+
+Made one you like? Open a pull request with the model's source and license.
 
 ## Quick Settings toggle (GNOME 46 to 51)
 
