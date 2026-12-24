@@ -96,7 +96,7 @@ class Shell:
     def said(s, what): return open("/tmp/shell.log").read().count(what + "\n")
     def body(s): x, y, w, h = s.box(); return x + w / 2, y + h * .62
     def x(s, *a): return sp.run(a, env=s.xenv, capture_output=True, text=True).stdout
-    def popup(s): return re.search(r"0x\w+.* 170x158\+-?\d+\+-?\d+\s+\+(-?\d+)\+(-?\d+)", s.x("xwininfo", "-root", "-children"))
+    def popup(s): return re.search(r"0x\w+.* 184x188\+-?\d+\+-?\d+\s+\+(-?\d+)\+(-?\d+)", s.x("xwininfo", "-root", "-children"))
     def rightclick(s):  # it may walk away while being aimed at
         for _ in range(5):
             s.js("Main.overview.visible && Main.overview.hide(), 1"); s.still(); s.mouse(s.body(), "3+", "3-"); m = s.until(s.popup, 1)

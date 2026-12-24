@@ -157,7 +157,7 @@ static int machine_low(void) {
     closedir(dir); return low;
 }
 static int menu(int x, int y) {  // tiny modal popup; returns the chosen row or -1
-    float k = screen_scale(); int n = NMENU, rh = 30 * k, mw = 170 * k, mh = n * rh + 8, sel = -1, done = 0, away = 0, been_in = 0, quiet = 0, sc = DefaultScreen(X); Rect a = area_at(x);
+    float k = screen_scale(); int n = NMENU, rh = 30 * k, mw = 184 * k, mh = n * rh + 8, sel = -1, done = 0, away = 0, been_in = 0, quiet = 0, sc = DefaultScreen(X); Rect a = area_at(x);
     x = clampf(x, a.x, a.x + a.w - mw); y = clampf(y - mh, a.y, a.y + a.h - mh);
     XSetWindowAttributes at = {.override_redirect = 1, .background_pixel = 0x26262a, .event_mask = ExposureMask};
     Window m = XCreateWindow(X, root, x, y, mw, mh, 0, CopyFromParent, InputOutput, CopyFromParent, CWOverrideRedirect | CWBackPixel | CWEventMask, &at);

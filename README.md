@@ -2,12 +2,14 @@
 
 Realistic pets that live on your Windows or Linux desktop. They wander about, climb onto your windows, play with each other, nap, and react when you pet, drag or throw them.
 
-![Pets walking along the screen and on top of windows](docs/demo.gif)
+![Vesper using powers, pets standing on a window, a cat suggesting a break, and a dog sweating while the processor is busy](docs/demo.gif)
 
 - **Eight animals:** Rottweiler, golden retriever, dachshund, arctic wolf, snow leopard, jaguar, river otter and Maine Coon. Have one, or several at once.
 - **Three characters:** Vesper, a star-forged guardian who commands fire, lightning and ice, Grumbo, a bog ogre with no manners, and Yuvraj, who sees things in his smart glasses.
 - **They use your windows:** they leap onto title bars, ride along when you move a window, and fall when you close it.
 - **They have moods:** they get tired and nap more at night, warm up to you the more you pet them, greet you when you come back, and sulk if you bother them too much.
+- **They feel what your computer feels:** they pant and sweat when the processor is busy, get sleepy when the battery is low, and perk up when you plug it in.
+- **They look after you:** if you like, your pet comes over and stretches when it is time for a break.
 - **Light:** one small native program, no browser or Electron. About 45 MB of memory and 3% of one CPU core per pet on the author's laptop.
 - **Private:** no network access, no accounts, no tracking.
 
@@ -55,9 +57,12 @@ On Windows, with [MinGW-w64](https://www.mingw-w64.org/) (for example from MSYS2
 | Tap the body | A random trick. Dogs: jump, paw (not the dachshund), bow, spin, shake, sit. Cat: jump, stretch, groom, sit, stand up and paw the air. Wolf: jump, bow, shake, sit, howl. Snow leopard: jump, stretch, sit, pounce. Jaguar: jump, stretch, sit, roll over. Otter: jump, stretch, spin, sit, roll onto its back. Grumbo and Yuvraj: one of their gags. Vesper: a power |
 | Double-tap | Dogs and jaguar: roll over for a belly rub. Otter: lies on its back with its paws on its chest. Cat: stands up and paws the air. Wolf: howls. Snow leopard: pounces. Grumbo, Yuvraj and Vesper: the big show |
 | Drag, then let go | Gets picked up, then falls or is thrown. Drop it on a window and it stays there. Grumbo lands on his face, Yuvraj and Vesper like superheroes |
-| Right-click | Menu: follow cursor, stay, sleep, a trick, and quit (Linux) or hide (Windows) |
+| Right-click | Menu: follow cursor, stay, sleep, a trick, break reminders, and quit (Linux) or hide (Windows) |
 
 Two pets that meet may sniff each other, play tag or nap side by side.
+
+**Break reminders** are off until you pick "Remind me of breaks" in a pet's menu. After 50 minutes of work that pet comes to your pointer and stretches, with a cup in a thought bubble.
+Five minutes without moving the pointer count as a break. It goes by the pointer only, so long stretches of pure typing look like a break too.
 
 Gags for `--do`: Grumbo has `show drum dance guitar flex burp toot scratch sneeze trip pick`, Yuvraj has `show swipe dodge type dance guitar glitch tangle chai`, Vesper has `show fire storm frost warp echo shield meteor spear fly`; all three also have `wake` and `land`.
 
@@ -65,7 +70,7 @@ Options: `--join` (run next to the other pets), `--size 300` (height in pixels, 
 
 `make check` runs the self-test: two simulated hours per pet. Every push is also tested on real Linux and Windows desktops with a real pointer.
 
-**Wayland:** windows and the pointer are hidden from programs there, so climbing, following and hiding behind full-screen apps need GNOME and the switch below. Everything else works without it.
+**Wayland:** windows and the pointer are hidden from programs there, so climbing, following, break reminders and hiding behind full-screen apps need GNOME and the switch below. Everything else works without it.
 
 ## Pets
 
