@@ -22,7 +22,7 @@ static int platform_run(void);
 static void platform_args(int *argc, char **argv);
 static float screen_scale(void);
 static void complain(const char *what);
-static char petname[64];
+static char petname[64]; static int join, feed;  // join: run next to other pets instead of replacing them
 
 #ifdef _WIN32
 #include "win_gl.h"
@@ -443,6 +443,10 @@ static struct {
     int st, dir, step, landed, follow, stay, gag;
     float t, dur, x, y, vx, vy, tx;         // x,y: ground point on screen, pixels
     float yaw, vyaw, tyaw, gait, run, phase, height, clock;
+    unsigned long perch, skip, leap;        // the window it stands on, ignores while falling, wants to jump onto
+    float lx, ly, lw; int px, py;           // the free stretch of that window's top edge, and where the window was
+    float energy, fond, fuss, sulk; int hello;  // moods: 0..1, 0..1, recent bother, seconds left of sulking, wants to greet you
+    unsigned long to; int want, part, answered; float social;  // the pet it plays with, at what, how far along; seconds until the next idea
     float cute, wag, wagamp, blink, nextblink, lookx, looky, glance, glanceyaw, ear, vear, attention, swing, vswing;
     Post p, v;
 } d;
@@ -463,8 +467,17 @@ static Rect area_at(float x) {
     }
     return areas[best];
 }
-static float floor_at(float x) { Rect r = area_at(x); return r.y + r.h - .10f * S; }  // leaves room for the paws nearest the viewer
+// Windows it can stand on, and the other pets. The platform files fill these in.
+typedef struct { int x, y, w; unsigned long id; } Ledge;
+static Ledge ledges[64]; static int nledges;
+enum { GREET = 1, CHASE, NAP };
+typedef struct { unsigned long id, to; int x, y, st, dir, want; } Mate;
+static Mate mates[16]; static int nmates; static unsigned long self;
+static int hour = 12;
+
+static float floor_at(float x) { if (d.perch) return d.ly - .02f * S; Rect r = area_at(x); return r.y + r.h - .10f * S; }  // leaves room for the paws nearest the viewer
 static void bounds(float *lo, float *hi) {
+    if (d.perch) { *lo = d.lx + .35f * S; *hi = d.lx + d.lw - .35f * S; return; }
     *lo = 1e9f; *hi = -1e9f;
     for (int i = 0; i < nareas; i++) *lo = fminf(*lo, areas[i].x + .8f * S), *hi = fmaxf(*hi, areas[i].x + areas[i].w - .8f * S);
 }
@@ -477,7 +490,7 @@ static int pick_gag(int tapped, int avoid) {
     return G_SHOW;
 }
 static void act(int st) {
-    if (ngag && (st == CUTE || st == BOW)) gag(st == BOW ? G_WAKE : pick_gag(0, d.gag));
+    if (ngag && (st == CUTE || st == BOW)) gag(st == BOW && d.st == SLEEP ? G_WAKE : pick_gag(0, d.gag));  // stretches after a nap, otherwise clowns about
     else if (st == SLEEP) go(st, frand(K->napmin, K->napmax));
     else if (st == CUTE && clips[C_CUTE].nf) go(st, clips[C_CUTE].dur);
     else go(st, frand(span[st][0], span[st][1]));
@@ -489,23 +502,147 @@ static int pick(const float *w, int avoid) {
 }
 static void show_off(void) { if (ngag) gag(G_SHOW); else act((int)K->dbl); }  // double tap, and the trick in the menu
 static int left_behind(void) { return d.follow && fabsf(curx - d.x) > 1.6f * S; }
+static char heard[400];  // what it has done so far, for the self-test
+static void say(const char *what) { if (!strstr(heard, what)) snprintf(heard + strlen(heard), sizeof heard - strlen(heard), "%s,", what); if (chatty) fprintf(stderr, "does %s\n", what); }
+
+// ---- windows as places to be
+static void add_ledge(int x0, int x1, int y, unsigned long id) {  // keeps only what has room for the pet
+    Rect a = area_at((x0 + x1) / 2.f); x0 = fmaxf(x0, a.x + .45f * S); x1 = fminf(x1, a.x + a.w - .45f * S);
+    if (nledges < 64 && x1 - x0 > 1.4f * S && y - a.y > 1.75f * S && a.y + a.h - y > .6f * S) ledges[nledges++] = (Ledge){x0, y, x1 - x0, id};
+}
+// Adds the parts of a window's top edge that no window above it covers. 'win' lists x, y, w, h, topmost first.
+static void add_window(const Rect *win, int n, unsigned long id) {
+    int cut[66][2], k = 1; Rect w = win[n]; cut[0][0] = w.x; cut[0][1] = w.x + w.w;
+    for (int i = 0; i < n; i++) {
+        if (win[i].y > w.y + 6 || win[i].y + win[i].h <= w.y) continue;
+        for (int c = 0, m = k; c < m; c++) {
+            int a = win[i].x, b = a + win[i].w, x0 = cut[c][0], x1 = cut[c][1]; if (b <= x0 || a >= x1) continue;
+            cut[c][1] = a > x0 ? a : x0; if (b < x1 && k < 66) { cut[k][0] = b; cut[k++][1] = x1; }
+        }
+    }
+    for (int c = 0; c < k; c++) add_ledge(cut[c][0], cut[c][1], w.y, id);
+}
+static void drop(void) { d.perch = 0; d.skip = 0; if (d.st != HELD) { go(IDLE, 1.6f); d.vear = 400; } say("fall"); }  // the window went away
+static void settle(void) {  // after the windows were read again
+    if (!d.perch) return;
+    for (int i = 0; i < nledges; i++) if (ledges[i].id == d.perch && d.x > ledges[i].x - .1f * S && d.x < ledges[i].x + ledges[i].w + .1f * S) {
+        float lo, hi; d.lx = ledges[i].x; d.lw = ledges[i].w; bounds(&lo, &hi); d.tx = clampf(d.tx, lo, hi); return;
+    }
+    drop();
+}
+static void ride(int there, int x, int y) {  // moves along with the window under its paws
+    float dx = x - d.px, dy = y - d.py; if (!d.perch) return;
+    if (!there || fabsf(dx) > .9f * S || fabsf(dy) > .9f * S) { drop(); return; }
+    if (dx || dy) { d.x += dx; d.tx += dx; d.lx += dx; d.y += dy; d.ly += dy; d.px = x; d.py = y; d.attention = 2; }
+}
+static int ledge_now(unsigned long id, int *x, int *y);  // where that window's top left corner is; 0 if it is gone
+static int (*where)(unsigned long, int *, int *) = ledge_now;
+static void land_on(float y0) {  // falling from y0 to d.y: is there a window in between?
+    const Ledge *l = 0; for (int i = 0; i < nledges; i++) { const Ledge *q = &ledges[i]; float y = q->y - .02f * S;
+        if (q->id != d.skip && d.x > q->x + .2f * S && d.x < q->x + q->w - .2f * S && y0 <= y + .5f && d.y >= y && (!l || q->y < l->y)) l = q; }
+    if (!l || !where(l->id, &d.px, &d.py)) return;
+    d.perch = l->id; d.lx = l->x; d.lw = l->w; d.ly = l->y; say("perch");
+    float lo, hi; bounds(&lo, &hi); d.tx = clampf(d.tx, lo, hi);
+}
+static void hop_down(void) { d.skip = d.perch; d.perch = 0; d.vy = -2.2f * S; d.vx = d.dir * 1.2f * S; go(IDLE, 1.2f); say("hop down"); }
+static void leap(void) {
+    unsigned long id = d.leap; d.leap = 0; go(IDLE, 1.5f);
+    for (int i = 0; i < nledges; i++) if (ledges[i].id == id && d.x > ledges[i].x + .3f * S && d.x < ledges[i].x + ledges[i].w - .3f * S && ledges[i].y < d.y) { d.vy = -sqrtf(2 * 9 * S * (d.y - ledges[i].y + .3f * S)); say("leap"); return; }
+}
+static int climb(void) {
+    int n = 0; float lo, hi, to = 0; bounds(&lo, &hi);
+    for (int i = 0; i < nledges; i++) {
+        const Ledge *l = &ledges[i]; float a = fmaxf(l->x + .6f * S, lo), b = fminf(l->x + l->w - .6f * S, hi), up = d.y - l->y;
+        if (a > b || up < .4f * S || up > 7 * S || fabsf(clampf(d.x, a, b) - d.x) > 14 * S || fabsf(floor_at(a) - d.y) > 2) continue;
+        if (rand() % ++n == 0) d.leap = l->id, to = frand(a, b);
+    }
+    if (n) go_to(to, WALK);
+    return n;
+}
+
+// ---- company
+static const Mate *mate(unsigned long id) { for (int i = 0; i < nmates; i++) if (mates[i].id == id) return &mates[i]; return 0; }
+static int level(const Mate *m) { return fabsf(m->y - d.y) < .4f * S && m->st != HELD; }
+static const Mate *nearest(float far) {
+    const Mate *b = 0; for (int i = 0; i < nmates; i++) if (level(&mates[i]) && fabsf(mates[i].x - d.x) < far) far = fabsf(mates[i].x - d.x), b = &mates[i];
+    return b;
+}
+static void beside(const Mate *m, float gap, int st) { float lo, hi; bounds(&lo, &hi); float x = m->x + (d.x > m->x ? gap : -gap) * S; if (x < lo || x > hi) x = 2 * m->x - x; go_to(clampf(x, lo, hi), st); }
+static void face(const Mate *m) { d.dir = m->x > d.x ? 1 : -1; }
+static int invite(void) {
+    const Mate *m = d.social <= 0 ? nearest(16 * S) : 0; if (!m || m->want || m->to) return 0;
+    d.social = frand(20, 50); d.to = m->id; d.part = 0;
+    if (m->st == SLEEP) { if (d.energy > .92f) { d.to = 0; return 0; } d.want = NAP; say("nap together"); beside(m, 1.5f, WALK); }
+    else if (d.energy > .3f && frand(0, 1) < .5f) { d.want = CHASE; say("chase"); face(m); act(BOW); }
+    else { d.want = GREET; say("greet"); beside(m, 1.7f, WALK); }
+    return 1;
+}
+static int play(void) {  // the next part of what it started; 0 when done
+    const Mate *m = mate(d.to); int part = d.part++; float lo, hi; bounds(&lo, &hi);
+    if (m && level(m)) {
+        if (d.want == CHASE && part == 0) { go_to(d.x - lo > hi - d.x ? lo : hi, RUN); return 1; }
+        if (d.want != CHASE && fabsf(m->x - d.x) > 2.6f * S) { if (part < 3) { beside(m, 1.6f, WALK); return 1; } }
+        else if (d.want == GREET && part < 5) { d.part = part < 4 ? 4 : 5; face(m); d.wagamp = 1; act(part < 4 ? SNIFF : K->tricks[PAW] > 0 ? PAW : BOW); if (part >= 4) d.want = 0, d.to = 0; return 1; }
+        else if (d.want == NAP) { d.want = 0; d.to = 0; face(m); d.energy = fminf(d.energy, .3f); act(SLEEP); return 1; }
+    }
+    d.want = 0; d.to = 0; return 0;
+}
+static void answer(void) {  // another pet wants to play with this one
+    const Mate *m = 0; for (int i = 0; i < nmates; i++) if (mates[i].to == self && mates[i].want && level(&mates[i])) m = &mates[i];
+    if (!m) { d.answered = 0; return; }
+    if (d.want) { if (self > m->id) return; d.want = 0; d.to = 0; }  // both asked at once
+    if (d.st == HELD || d.st == SLEEP || d.follow || d.stay || d.sulk > 0) return;
+    d.social = fmaxf(d.social, 12); d.leap = 0; float gap = fabsf(m->x - d.x);
+    if (m->want == CHASE) {
+        if (m->st == RUN && gap > 1.8f * S && d.st != RUN) { say("run after"); beside(m, 1.5f, RUN); }
+        else if (m->st == RUN && d.st == RUN) { float lo, hi; bounds(&lo, &hi); d.tx = clampf(m->x - m->dir * 1.5f * S, lo, hi); }
+    } else if (m->want == GREET) {
+        if (d.st == WALK || d.st == RUN) go(IDLE, 4);
+        if (d.st == IDLE || d.st == SIT || d.st == LIE) { face(m); d.t = fminf(d.t, d.dur - .5f); if (gap < 2.6f * S && !d.answered) { d.answered = 1; d.wagamp = 1; act(frand(0, 1) < .5f ? SNIFF : BOW); } }
+    }
+}
+
+static int night(void) { return hour >= 22 || hour < 6; }
 static void think(void) {  // choose what to do next
-    float lo, hi; bounds(&lo, &hi);
-    if (left_behind()) { go_to(clampf(curx, lo, hi), fabsf(curx - d.x) > 5 * S ? RUN : WALK); return; }
+    float lo, hi; bounds(&lo, &hi); int up = d.perch != 0;
+    if (d.leap && d.st == IDLE && !up) { leap(); return; }
+    if (d.hello || left_behind()) {
+        if (up && (curx < lo || curx > hi)) { hop_down(); return; }
+        if (fabsf(curx - d.x) > 1.6f * S && (!d.hello || d.hello++ < 3)) { go_to(clampf(curx, lo, hi), d.hello || fabsf(curx - d.x) > 5 * S ? RUN : WALK); return; }
+        if (d.hello) { d.hello = 0; d.wagamp = 1; d.attention = 8; act(K->tricks[JUMP] > 0 ? JUMP : (int)K->dbl); return; }
+    }
+    if (d.want && play()) return;
+    if (d.sulk > 0) { go(LIE, d.sulk + 1); return; }
     if (d.st == SLEEP) { act(BOW); return; }  // stretch after a nap
-    if (d.st == LIE && frand(0, 1) < K->lie_sleep) { act(SLEEP); return; }
-    if (d.st == SIT && frand(0, 1) < K->sit_lie) { act(LIE); return; }
-    int n = pick(K->wander, d.st == GROOM || d.st == CUTE ? d.st : -1);
+    const Mate *m = nearest(1.1f * S);
+    if (m && self < m->id && !d.stay) { beside(m, 1.4f, WALK); return; }  // two pets in one place
+    float tired = clampf(1.5f - d.energy + (night() ? .5f : 0), .5f, 2);
+    if (d.st == LIE && frand(0, 1) < K->lie_sleep * tired) { act(SLEEP); if (night()) d.dur *= 1.8f; return; }
+    if (d.st == SIT && frand(0, 1) < K->sit_lie * tired) { act(LIE); return; }
+    if (!d.stay && !d.follow) {
+        if (invite()) return;
+        if (up && frand(0, 1) < .22f) { hop_down(); return; }
+        if (!up && d.energy > .25f && frand(0, 1) < .2f && climb()) return;
+        if (!up && frand(0, 1) < .16f * d.fond && fabsf(curx - d.x) > 3 * S) { say("come to you"); go_to(clampf(curx, lo, hi), WALK); d.wagamp = 1; return; }
+    }
+    float w[NSTATE]; for (int i = 0; i < NSTATE; i++) w[i] = K->wander[i] * (i == RUN || i == JUMP || i == SPIN ? 2.2f - 1.1f * tired : i == SIT || i == LIE || i == SLEEP ? tired : 1);
+    int n = pick(w, d.st == GROOM || d.st == CUTE ? d.st : -1);
     if ((d.stay || d.follow) && (n == WALK || n == RUN)) n = IDLE;
     if (n == WALK) go_to(clampf(d.x + (frand(0, 1) < .5f ? -1 : 1) * frand(2.5f, 9) * S, lo, hi), WALK);
     else if (n == RUN) go_to(frand(lo, hi), RUN);
     else act(n);
 }
+static void bothered(float how) {  // too much at once and it runs off
+    d.want = 0; d.to = 0; d.leap = 0; d.hello = 0;
+    if ((d.fuss += how) < 7) return;
+    float lo, hi; bounds(&lo, &hi); d.fuss = 0; d.sulk = 15; d.follow = 0; d.wagamp = 0; say("sulk"); go_to(curx > d.x ? lo : hi, RUN);
+}
 static void tapped(int head) {
-    d.wagamp = 1; d.attention = 6;
-    if (d.st == SLEEP) { if (ngag) gag(G_WAKE); else go(IDLE, 1.6f); d.vear = 400; return; }  // startled awake
-    if (ngag && !head) { gag(pick_gag(1, d.gag)); return; }
-    static int last = -1; act(head ? PET : (last = pick(K->tricks, last)));
+    d.wagamp = 1; d.attention = 6; d.fond = fminf(d.fond + (head ? .04f : .015f), 1);
+    if (d.st == SLEEP) { if (ngag) gag(G_WAKE); else go(IDLE, 1.6f); d.vear = 400; bothered(1); return; }  // startled awake
+    if (head) d.sulk = 0, d.fuss = 0;
+    static int last = -1; if (ngag && !head) gag(pick_gag(1, d.gag)); else act(head ? PET : (last = pick(K->tricks, last)));
+    if (!head) bothered(1);
 }
 static float spring(float x, float *v, float target, float w, float dt) {  // critically damped, stable for any dt
     float e = expf(-w * dt), a = x - target, b = *v + w * a;
@@ -518,7 +655,7 @@ static void carry(float x, float y, float dt) {  // held by the pointer; the spe
 static int calm(void) { return d.gait < .02f && d.height <= 0 && d.y >= floor_at(d.x) - .5f; }
 
 static Pose gag_pose(float dt, int air, Extra *out) {  // the current clip, eased in from whatever was on screen before
-    static const int job[NSTATE] = {[SIT] = G_SIT, [SLEEP] = G_SLEEP, [HELD] = G_HELD, [PET] = G_PET};
+    static const int job[NSTATE] = {[SIT] = G_SIT, [LIE] = G_SIT, [SLEEP] = G_SLEEP, [HELD] = G_HELD, [PET] = G_PET};
     static Pose from, shown; static Extra xfrom, xshown; static int cur = -1; static float t, blend;
     int g = air && d.st != HELD ? G_FALL : d.st == GAG ? d.gag : job[d.st]; float was = t;
     if (g != cur || (d.st == GAG && d.t < t && !gags[g].loop)) blend = cur < 0 ? 1 : 0, from = shown, xfrom = xshown, cur = g, t = was = 0;
@@ -541,7 +678,11 @@ static Frame update(float dt) {
     d.t += dt; d.clock += dt; d.attention -= dt;
     float ground = floor_at(d.x), c = d.clock, wagto = .12f, w = 7, holdlook = 1;
     Post g; const float *base = STAND; int moving = 0, air = 0;
-    if (d.st != HELD && (d.t > d.dur || (left_behind() && d.t > .4f && (d.st == IDLE || d.st == SIT || d.st == LIE)))) think();
+    if (d.st == HELD) d.perch = 0;
+    d.social -= dt; d.sulk = fmaxf(d.sulk - dt, 0); d.fuss = fmaxf(d.fuss - dt / 5, 0); d.fond = clampf(d.fond - dt / 1e5f, .1f, 1);
+    d.energy = clampf(d.energy + (d.st == SLEEP ? dt / 200 : d.st == RUN || d.st == JUMP || d.st == SPIN ? -dt / 150 : -dt / 1500), 0, 1);
+    answer(); ground = floor_at(d.x);
+    if (d.st != HELD && (d.t > d.dur || (d.leap && d.st == IDLE) || (left_behind() && d.t > .4f && (d.st == IDLE || d.st == SIT || d.st == LIE || d.st == GROOM)))) think();
 
     switch (d.st) {
     case IDLE: d.tyaw = d.dir * 48; break;
@@ -576,7 +717,7 @@ static Frame update(float dt) {
         float nx = d.x + d.dir * d.step, nf = floor_at(nx + d.dir * .5f * S);
         if (nf < ground - 2 && d.y >= ground) d.vy = -sqrtf(2 * 9 * S * (ground - nf + .35f * S));  // hop up to a higher screen edge
         if (floor_at(nx) >= d.y - 2) d.x = nx;  // else wait at the edge until the hop is high enough
-        if (left <= d.step) d.x = d.tx, go(IDLE, frand(1, 4));
+        if (left <= d.step) d.x = d.tx, go(IDLE, d.leap || d.want || d.hello ? .15f : frand(1, 4));
         ground = floor_at(d.x);
     }
     float pxs = d.step * refresh / S, turning = clampf(fabsf(d.tyaw - d.yaw) / 40, 0, 1);
@@ -598,11 +739,12 @@ static Frame update(float dt) {
     // falling, thrown, hopping between screens
     if (d.st != HELD) {
         if (d.y < ground - .5f || d.vy < 0) {
-            air = 1; d.vy += 9 * S * dt; d.y += d.vy * dt; d.x += d.vx * dt;
+            float y0 = d.y; air = 1; d.vy += 9 * S * dt; d.y += d.vy * dt; d.x += d.vx * dt;
             if (floor_at(d.x) < ground - 2 && d.y > floor_at(d.x)) d.x -= d.vx * dt, d.vx *= -.4f;  // the side of a screen that sits higher
             memcpy(g, K->post[P_AIR], sizeof g); w = 12;
             float lo, hi; bounds(&lo, &hi); if (d.x < lo || d.x > hi) d.x = clampf(d.x, lo, hi), d.vx *= -.4f;
-            if (d.y >= floor_at(d.x) && d.vy > 0) { d.v[RY] = -clampf(d.vy / S, 0, 7) * .9f; d.vear += 300; d.y = floor_at(d.x); if (ngag && d.vy > 3.2f * S) gag(G_LAND); d.vy = d.vx = 0; air = 0; }
+            if (d.vy > 0) land_on(y0);
+            if (d.y >= floor_at(d.x) && d.vy > 0) { d.skip = 0; d.v[RY] = -clampf(d.vy / S, 0, 7) * .9f; d.vear += 300; d.y = floor_at(d.x); if (ngag && d.vy > 3.2f * S) gag(G_LAND); d.vy = d.vx = 0; air = 0; }
         } else d.y = ground, d.vy = d.vx = 0;
     }
     d.height = 0;
@@ -715,21 +857,21 @@ static void hit_square(int i, float *x, float *y, float *r) {
     V3 c = project(add(mul(wpos[cap[i / 4].a], 1 - t), mul(wpos[to], t)));
     *x = c.x; *y = c.y; *r = cap[i / 4].r * K->capr * S;
 }
-static V3 face(void) { return project(wpos[ngag ? TAIL4 : HEAD]); }  // middle of the head: a two-legged pet's head joint is down at the neck, its brow is not
+static V3 head_at(void) { return project(wpos[ngag ? TAIL4 : HEAD]); }  // middle of the head: a two-legged pet's head joint is down at the neck, its brow is not
 static struct { int held, x, y, head; float offx, offy; double down, tap, last; unsigned frame; } ui;
 static void window_pos(int *x, int *y) { *x = (int)roundf(d.x) - W / 2; *y = (int)roundf(d.y + groundpx()) - H; }
 static void pointer_down(int x, int y) { ui.held = 1; ui.x = x; ui.y = y; ui.down = now(); ui.offx = d.x - x; ui.offy = d.y - y; }
 static void pointer_move(int x, int y) {
     if (!ui.held) return;
     curx = x; cury = y;
-    if (d.st != HELD && hypotf(x - ui.x, y - ui.y) > 8) go(HELD, 1e9f), d.vx = d.vy = 0, d.attention = 0;
+    if (d.st != HELD && hypotf(x - ui.x, y - ui.y) > 8) bothered(1.5f), go(HELD, 1e9f), d.vx = d.vy = 0, d.attention = 0;
 }
 static void pointer_up(int x, int y) {
     if (!ui.held) return;
     ui.held = 0;
     if (d.st == HELD) { go(IDLE, 2); d.vx = clampf(d.vx, -8 * S, 8 * S); d.vy = clampf(d.vy, -6 * S, 6 * S); d.attention = 4; }
     else if (now() - ui.down < .5) {
-        int wx, wy; window_pos(&wx, &wy); V3 h = face();
+        int wx, wy; window_pos(&wx, &wy); V3 h = head_at();
         if (ui.tap && now() - ui.tap < .35) { ui.tap = 0; d.wagamp = 1; show_off(); }
         else ui.tap = now(), ui.head = hypotf(x - wx - h.x, y - wy - h.y) < K->headr * S;
     }
@@ -753,8 +895,30 @@ static int menu_pick(int m) {  // returns 1 for the last item
     return m == 4;
 }
 static void areas_changed(void) { float lo, hi; read_areas(); bounds(&lo, &hi); if (d.st != HELD) d.x = clampf(d.x, lo, hi); d.tx = clampf(d.tx, lo, hi); }
+#define AWAY 300  // seconds without moving the pointer that count as having been away
+// Platform files: list windows through add_window, tell the others about this pet, list them, keep a line of text.
+static void read_ledges(void); static void share(Mate m); static void read_mates(void);
+static void remember(const char *text); static int recall(char *text, int n);
+static void load_mood(void) {
+    char t[80]; float fond, energy; long long then; d.fond = .3f; d.energy = .8f; d.social = 8;
+    if (recall(t, sizeof t) && sscanf(t, "%f %f %lld", &fond, &energy, &then) == 3 && isfinite(fond) && isfinite(energy)) {
+        float hours = clampf((time(0) - then) / 3600.f, 0, 1e4f);  // it rests and slowly forgets while it is off
+        d.fond = clampf(fond - hours / 2000, .1f, 1); d.energy = clampf(energy + hours, 0, 1);
+    }
+}
+static void save_mood(void) { char t[80]; snprintf(t, sizeof t, "%.3f %.3f %lld", d.fond, d.energy, (long long)time(0)); remember(t); }
+static void look_around(double t) {
+    static double ledge_at, mate_at, minute_at; int x = 0, y = 0;
+    if (t > minute_at) { if (minute_at) save_mood(); minute_at = t + 60; time_t c = time(0); struct tm *l = localtime(&c); if (l) hour = l->tm_hour; }
+    if (d.perch) { int there = ledge_now(d.perch, &x, &y); ride(there, x, y); }
+    if (t > ledge_at) { ledge_at = t + (d.perch || d.leap || d.vy || d.st == HELD ? .25 : 1); nledges = 0; read_ledges(); settle(); }
+    if (t > mate_at) { mate_at = t + .1; share((Mate){self, d.to, (int)d.x, (int)d.y, d.st, d.dir, d.want}); int was = nmates; nmates = 0; read_mates(); if (chatty && nmates != was) fprintf(stderr, "mates %d\n", nmates); }
+}
 static int wants_cursor(void) { return ui.frame % 4 == 0 || d.st == HELD; }
 static void cursor_at(int x, int y) {
+    static double moved; double t = now();
+    if (abs(x - curx) + abs(y - cury) > 3) { if (moved && t - moved > AWAY && d.st != HELD) { d.hello = 1; d.want = 0; go(IDLE, .3f); say("welcome back"); } moved = t; }
+    if (!moved) moved = t;
     if (abs(x - curx) + abs(y - cury) > 3 && hypotf(x - d.x, y - d.y + S) < 6 * S) d.attention = 3;
     curx = x; cury = y;
 }
@@ -762,8 +926,9 @@ static void tick(void) {  // advance to now and draw
     double t = now(); float dt = clampf(t - ui.last, .001f, .1f); ui.last = t; ui.frame++;
     if (ui.tap && t - ui.tap > .35) ui.tap = 0, tapped(ui.head);  // wait briefly in case it becomes a double tap
     if (d.st == HELD) carry(curx + ui.offx, cury + ui.offy, dt);
+    look_around(t);
     Frame f = update(dt); draw(&f, dt);
-    if (chatty && ui.frame % 15 == 0) { int x, y; window_pos(&x, &y); V3 h = face(); fprintf(stderr, "head %d %d\n", x + (int)h.x, y + (int)h.y); }
+    if (chatty && ui.frame % 15 == 0) { int x, y; window_pos(&x, &y); V3 h = head_at(); fprintf(stderr, "head %d %d\n", x + (int)h.x, y + (int)h.y); }
 }
 // 1: every refresh while anything big moves, 2: every other when settled, 3: a slow tick when asleep
 static int pace(void) { return d.st == SLEEP && d.t > 3 ? (ngag ? 2 : 3) : (d.st == IDLE || d.st == SIT || d.st == LIE) && calm() && d.t > 1.5f && d.attention < 0 ? 2 : 1; }
@@ -827,34 +992,53 @@ static void test_bad(const unsigned char *good, size_t n, size_t keep, int at, i
     if (!got || !strstr(got, want)) { fprintf(stderr, "bad file: expected \"%s\", got \"%s\"\n", want, got ? got : "accepted"); exit(1); }
     free(b);
 }
-// Two simulated hours per pet on two uneven screens, with random handling. Nothing may break, get stuck or leave the screens.
+static Rect fake[5];  // windows for the self-test, topmost first; id is the index + 1, w = 0 means closed
+static int fake_now(unsigned long id, int *x, int *y) { *x = fake[id - 1].x; *y = fake[id - 1].y; return fake[id - 1].w > 0; }
+static void fake_look(void) { int x = 0, y = 0; if (d.perch) { int there = where(d.perch, &x, &y); ride(there, x, y); } }
+// Two simulated hours for two pets of a kind, on two uneven screens with windows that come, go and move. The first hour
+// they are left alone, in the second they are bothered. Nothing may break, get stuck, jump about or leave the screens.
 static void soak(const char *name) {
-    static const Rect two[] = {{0, 0, 1920, 1080}, {1920, 200, 1366, 768}}; int seen[NSTATE + 1] = {0}; float lo, hi;
-    S = 230 / 1.733f; W = 3 * S; H = 3.05f * S; srand(7); memset(&d, 0, sizeof d); memcpy(areas, two, sizeof two); nareas = 2;
-    d.dir = 1; d.x = 960; d.y = floor_at(d.x); go(IDLE, 1);
-#define KEEP(cond) if (!(cond)) { fprintf(stderr, "%s: step %d, %s: broken: %s (x %.1f y %.1f t %.2f of %.2f)\n", name, i, names[d.st], #cond, d.x, d.y, d.t, d.dur); exit(1); }
+    static const Rect two[] = {{0, 0, 1920, 1080}, {1920, 200, 1366, 768}}; static typeof(d) pet[2]; int seen[NSTATE + 1] = {0}; float lo, hi;
+    S = 230 / 1.733f; W = 3 * S; H = 3.05f * S; srand(7); memset(&d, 0, sizeof d); memcpy(areas, two, sizeof two); nareas = 2; where = fake_now; *heard = 0; memset(fake, 0, sizeof fake);
+    for (int p = 0; p < 2; p++) { d.dir = 1; d.x = 700 + 500 * p; d.y = floor_at(d.x); d.energy = .8f; d.fond = .5f; go(IDLE, 1); pet[p] = d; }
+#define KEEP(cond) if (!(cond)) { fprintf(stderr, "%s: step %d, %s: broken: %s (x %.1f y %.1f t %.2f of %.2f, window %lu %.1f+%.1f)\n", name, i, names[d.st], #cond, d.x, d.y, d.t, d.dur, d.perch, d.lx, d.lw); exit(1); }
     for (int i = 0; i < 2 * 3600 * 60; i++) {
-        float dt = i % 5000 == 0 ? .1f : 1.f / refresh; int e = rand() % 6000, moved = 0;  // now and then a late frame
-        if (i % 100000 == 0) refresh = (float[]){60, 144, 30, 75, 240}[i / 100000 % 5];
-        if (i >= 3600 * 60) {  // left alone in the first hour, bothered in the second
+        int p = i & 1, e = rand() % 6000, moved = 0, alone = i < 3600 * 60; float dt = i % 5000 < 2 ? .1f : 1.f / refresh;  // now and then a late frame
+        Mate o = {2 - p, d.to, (int)d.x, (int)d.y, d.st, d.dir, d.want}; pet[!p] = d; d = pet[p]; self = p + 1; mates[0] = o; nmates = 1;  // d was the other pet
+        if (i % 100000 < 2) refresh = (float[]){60, 144, 30, 75, 240}[i / 100000 % 5];
+        hour = i / 9000 % 24;
+        if (e >= 20 && e < 24) { Rect *w = &fake[rand() % 5]; *w = rand() % 4 ? (Rect){rand() % 3000 - 100, rand() % 900 + 40, rand() % 1200 + 100, rand() % 700 + 50} : (Rect){0}; }
+        if (i % 2000 < 300) { fake[0].x += i % 4000 < 2000 ? 3 : -3; fake[0].y += i % 8000 < 4000 ? 1 : -1; }  // one is being dragged
+        float y0 = d.y; int held = d.st == HELD; fake_look(); moved |= d.y != y0;
+        if (i % 30 < 2) { nledges = 0; for (int w = 0; w < 5; w++) if (fake[w].w) add_window(fake, w, w + 1); settle(); }
+        if (!alone) {
             if (e < 8) tapped(e & 1);
             if (e == 8) show_off();
             if (e == 9 || e == 10) menu_pick(e - 9);
             if (e == 11) menu_pick(2);
-            if (e == 12) go(HELD, 1e9f), d.vx = d.vy = 0;
-            if (e == 13) { moved = 1; nareas = 3 - nareas; bounds(&lo, &hi); d.x = clampf(d.x, lo, hi); d.tx = clampf(d.tx, lo, hi); }  // a screen comes or goes
-            if (d.st == HELD) { carry(d.x + frand(-30, 30), d.y - frand(-6, 9), dt); if (e > 5900) { go(IDLE, 2); d.vx = frand(-8, 8) * S; d.vy = frand(-6, 6) * S; } }
+            if (e == 12) bothered(1.5f), go(HELD, 1e9f), d.vx = d.vy = 0;
+            if (e == 15) for (int k = 0; k < 8; k++) tapped(0);
+            if (e == 14) d.hello = 1, go(IDLE, .3f);
+            if (e == 13) {  // a screen comes or goes
+                moved = 1; nareas = 3 - nareas;
+                for (int k = 0; k < 2; k++) { typeof(d) t = d; d = pet[!p]; pet[!p] = t; d.perch = 0; bounds(&lo, &hi); d.x = clampf(d.x, lo, hi); d.y = fminf(d.y, floor_at(d.x)); d.tx = clampf(d.tx, lo, hi); }
+            }
+            if (d.st == HELD) { d.perch = 0; carry(d.x + frand(-30, 30), d.y - frand(-6, 9), dt); if (e > 5900) { go(IDLE, 2); d.vx = frand(-8, 8) * S; d.vy = frand(-6, 6) * S; } }
             if (e < 60) curx = frand(-100, 3400);
+            held |= d.st == HELD;
         }
-        float y0 = d.y; int held = d.st == HELD;
-        Frame f = update(dt); seen[d.st]++; bounds(&lo, &hi);
+        Frame f = update(dt); seen[d.st]++; bounds(&lo, &hi); if (d.perch) lo = d.lx - .1f * S, hi = d.lx + d.lw + .1f * S;
         KEEP(isfinite(d.x + d.y + d.vx + d.vy + f.yaw + f.height + f.roll + f.sink + f.breath + f.blink + f.shadow));
         for (int b = 0; b < NB; b++) { const float *q = &f.pose.q[b].x; float n = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]; KEEP(fabsf(n - 1) < .02f); }
         KEEP(d.st == HELD || (d.x >= lo - 1 && d.x <= hi + 1)); KEEP(d.y <= floor_at(d.x) + 1 || d.vy < 0); KEEP(d.t <= d.dur + .2f);
         KEEP(held || moved || fabsf(d.y - y0) <= 2500 * dt + 2);  // hops and falls, never teleports
-        if (i == 3600 * 60) KEEP(seen[SLEEP] > 0);  // naps without being told to
+        KEEP(d.energy >= 0 && d.energy <= 1 && d.fond >= 0 && d.fond <= 1 && (d.want || !d.to));
         KEEP(f.blink >= 0 && f.blink <= 1 && f.shadow >= 0 && f.shadow <= 1);
+        if (i == 3600 * 60) KEEP(seen[SLEEP] > 0);  // naps without being told to
     }
+    static const char *const all[] = {"perch", "leap", "hop down", "fall", "nap together", "greet", "chase", "run after", "come to you", "sulk"};
+    for (unsigned i = 0; i < sizeof all / sizeof *all; i++) if (!strstr(heard, all[i])) { fprintf(stderr, "%s never does: %s\n", name, all[i]); exit(1); }
+    memset(&pet, 0, sizeof pet); nledges = 0; nmates = 0; d.perch = 0; d.want = 0; d.sulk = 0; d.hello = 0; d.leap = 0; hour = 12;
     d.follow = 1; d.stay = 0; nareas = 2;  // it must come when following, from anywhere to anywhere
     for (int k = 0; k < 20; k++) {
         curx = k & 1 ? frand(200, 900) : frand(2400, 3100); go(IDLE, 5); int i = 0;
@@ -862,10 +1046,11 @@ static void soak(const char *name) {
         if (i == 60 * 40) { fprintf(stderr, "%s does not follow: x %.0f cursor %d, %s\n", name, d.x, curx, names[d.st]); exit(1); }
     }
     for (int i = 0; i < NSTATE; i++) if (K->wander[i] > 0 || K->tricks[i] > 0 || i == SLEEP || i == HELD || i == (int)K->dbl) if (!seen[ngag && i == CUTE ? GAG : i]) { fprintf(stderr, "%s never does '%s'\n", name, names[i]); exit(1); }
-    refresh = 60;
+    refresh = 60; where = ledge_now; nareas = 0;
 }
-static void selftest(void) {
+static void selftest(const char *only) {
     char pets[32][64]; int n = list_pets(pets, 32); assert(n > 0);
+    if (only) snprintf(pets[0], sizeof pets[0], "%s", only), n = 1;
     for (int i = 0; i < n; i++) {
         const char *bad = load_named(pets[i]);
         if (bad) { fprintf(stderr, "%s: %s\n", pets[i], bad); exit(1); }
@@ -900,32 +1085,38 @@ static void selftest(void) {
 }
 
 int main(int argc, char **argv) {
-    int size = 230, test = 0; const char *shot = 0, *doing = 0; float at = 2; snprintf(petname, sizeof petname, "rottweiler");
+    int size = 230, test = 0, named = 0, drop_in = 0; const char *shot = 0, *doing = 0; float at = 2; snprintf(petname, sizeof petname, "rottweiler");
     platform_args(&argc, argv);
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--size") && i + 1 < argc) size = clampf(atoi(argv[++i]), 80, 800);
         else if (!strcmp(argv[i], "--do") && i + 1 < argc) doing = argv[++i];
-        else if (!strcmp(argv[i], "--pet") && i + 1 < argc) snprintf(petname, sizeof petname, "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--pet") && i + 1 < argc) snprintf(petname, sizeof petname, "%s", argv[++i]), named = 1;
         else if (!strcmp(argv[i], "--shot") && i + 1 < argc) shot = argv[++i];
         else if (!strcmp(argv[i], "--at") && i + 1 < argc) at = atof(argv[++i]);
+        else if (!strcmp(argv[i], "--join")) join = 1;
+        else if (!strcmp(argv[i], "--feed")) feed = 1;  // the GNOME extension tells what Wayland hides, see x11.c
+        else if (!strcmp(argv[i], "--drop")) drop_in = 1;  // starts by falling from the top of the screen
         else if (!strcmp(argv[i], "--selftest")) test = 1;
-        else { printf("usage: rottie [--pet NAME] [--size PIXELS] [--do ACTIVITY] [--together] [--selftest] [--shot FILE.ppm --at SECONDS]\n"); return strcmp(argv[i], "--help") != 0; }
+        else { printf("usage: rottie [--pet NAME] [--size PIXELS] [--do ACTIVITY] [--join] [--feed] [--drop] [--selftest] [--shot FILE.ppm --at SECONDS]\n"); return strcmp(argv[i], "--help") != 0; }
     }
-    if (test) { selftest(); return 0; }
+    if (test) { selftest(named ? petname : 0); return 0; }  // every pet, or the one named
     chatty = getenv("SNOUTLING_LOG") != 0;
         const char *bad = load_named(petname);
     if (bad) { char m[200]; snprintf(m, sizeof m, "pet '%.60s': %s", petname, bad); complain(m); return 1; }
-    int named = doing ? gag_named(doing) : -1; if (named < G_FALL || named == G_PET) named = -1;  // the others are ordinary activities
-    int start = doing && named < 0 ? state_named(doing) : IDLE;
-    srand(shot ? 1 : time(0));
+    int clip = doing ? gag_named(doing) : -1; if (clip < G_FALL || clip == G_PET) clip = -1;  // the others are ordinary activities
+    int start = doing && clip < 0 ? state_named(doing) : IDLE;
+    unsigned seed = time(0); for (const char *c = petname; *c; c++) seed = seed * 31 + *c;  // pets started together must not think alike
+    srand(shot ? 1 : seed); rand();
     S = size * (shot ? 1 : screen_scale()) / 1.733f; W = 3.0f * S; H = 3.05f * S;
     if ((bad = platform_start(shot != 0))) { complain(bad); return 1; }
     gl_init(); read_areas();
     d.dir = 1; d.x = areas[0].x + areas[0].w / 2.f; d.y = floor_at(d.x); d.yaw = 48; d.nextblink = 2; go(IDLE, 3);
-    if (named >= 0) { gag(named); if (shot) d.dur = 1e3f; }
+    if (clip >= 0) { gag(clip); if (shot) d.dur = 1e3f; }
     else if (start == WALK || start == RUN) { float lo, hi; bounds(&lo, &hi); go_to(hi - d.x > d.x - lo ? hi : lo, start); }
     else if (start == CUTE) act(start);
     else if (doing) go(start, !shot ? 6 : start == SHAKE || start == JUMP || start == SPIN || start == PAW || start == PET ? 3 : 1e3f);
     if (shot) return save_shot(shot, at);
-    ui.last = now(); return platform_run();
+    if (join && !drop_in) { float lo, hi; bounds(&lo, &hi); d.x = frand(lo, hi); d.y = floor_at(d.x); }  // not on top of the others
+    if (drop_in) d.y = areas[0].y + S, go(IDLE, 25);
+    load_mood(); ui.last = now(); int code = platform_run(); save_mood(); return code;
 }

@@ -1,28 +1,48 @@
 # Snoutling
 
-A realistic pet that lives on your Windows or Linux (X11) desktop: a Rottweiler, golden retriever, dachshund, arctic wolf, snow leopard, jaguar, river otter or Maine Coon cat. Or a cartoon character: Grumbo, a bog ogre with no manners, or Yuvraj, who sees things in his smart glasses. One native program, no browser or Electron.
+Realistic pets that live on your Windows or Linux desktop. They wander about, climb onto your windows, play with each other, nap, and react when you pet, drag or throw them.
 
-![Rottweiler, golden retriever, dachshund, arctic wolf, snow leopard, jaguar, river otter and Maine Coon](docs/pets.png)
+![Pets walking along the screen and on top of windows](docs/demo.gif)
+
+- **Eight animals:** Rottweiler, golden retriever, dachshund, arctic wolf, snow leopard, jaguar, river otter and Maine Coon. Have one, or several at once.
+- **Two cartoon characters:** Grumbo, a bog ogre with no manners, and Yuvraj, who sees things in his smart glasses. Each has a set of gags.
+- **They use your windows:** they leap onto title bars, ride along when you move a window, and fall when you close it.
+- **They have moods:** they get tired and nap more at night, warm up to you the more you pet them, greet you when you come back, and sulk if you bother them too much.
+- **Light:** one small native program, no browser or Electron. About 45 MB of memory and 3% of one CPU core per pet on the author's laptop.
+- **Private:** no network access, no accounts, no tracking.
+
+![All eight animals](docs/pets.png)
 ![Grumbo and Yuvraj](docs/characters.png)
 
-## Linux
+## Install
+
+Get the file for your system from the [latest release](https://github.com/Yuvraj3905/snoutling/releases/latest).
+
+**Windows 10 and 11:** unpack `snoutling-windows-x64.zip` and run `snoutling.exe`, keeping the `pets` folder next to it. The program is not signed, so Windows may say
+"Windows protected your PC"; click **More info**, then **Run anyway**. A paw appears in the system tray: click it to show or hide the pet, tick the pets you want,
+or start it with Windows. Windows 11 may tuck the paw behind the **^** arrow; drag it out to keep it in view. Needs a graphics driver with OpenGL 3.3.
+
+**Ubuntu 22.04+ and Debian 12+:** `sudo apt install ./snoutling_*_amd64.deb`, then start Snoutling from your applications.
+
+**Other Linux (64-bit Intel or AMD):** unpack `snoutling-linux-x64.tar.gz` and run `./install.sh` in it; `./install.sh --uninstall` removes it.
+Needs libX11, libXext, libXrandr, libXft, and Mesa or another driver with EGL and OpenGL ES 3.
+
+On GNOME, log out and in after installing, then run `gnome-extensions enable rottie@desktop-pet` for a [paw in the top bar](#quick-settings-toggle-gnome-46-to-51).
+
+## Build it yourself
+
+On Linux:
 
     sudo apt install build-essential pkg-config libx11-dev libxext-dev libxrandr-dev libxft-dev libegl-dev libgles-dev
     git clone https://github.com/Yuvraj3905/snoutling.git && cd snoutling
     make
     ./rottie                    # the Rottweiler
-    ./rottie --pet maine-coon   # any name from the table under Pets; starting one pet replaces the other
+    ./rottie --pet maine-coon   # any name from the table under Pets; starting one pet replaces the others,
+                                # unless you add --join
 
-GNOME 46 users can add a paw to the top bar, see [Quick Settings toggle](#quick-settings-toggle-gnome-46).
+On Windows, with [MinGW-w64](https://www.mingw-w64.org/) (for example from MSYS2) in your PATH: `mingw32-make windows`.
 
-## Windows 10 and 11
-
-With [MinGW-w64](https://www.mingw-w64.org/) (for example from MSYS2) in your PATH:
-
-    mingw32-make windows
-
-Then run `snoutling.exe`, keeping the `pets` folder next to it. A paw appears in the system tray: click it to show or hide the pet, choose another one,
-or start it with Windows. Windows 11 may tuck the paw behind the **^** arrow; drag it out to keep it in view. Needs a graphics driver with OpenGL 3.3.
+`make package-docker` builds the Linux downloads into `dist/`, `mingw32-make package-windows` the Windows folder.
 
 ## Playing with it
 
@@ -31,13 +51,18 @@ or start it with Windows. Windows 11 may tuck the paw behind the **^** arrow; dr
 | Tap the head | Enjoys being petted |
 | Tap the body | A random trick. Dogs: jump, paw (not the dachshund), bow, spin, shake, sit. Cat: jump, stretch, groom, sit, stand up and paw the air. Wolf: jump, bow, shake, sit, howl. Snow leopard: jump, stretch, sit, pounce. Jaguar: jump, stretch, sit, roll over. Otter: jump, stretch, spin, sit, roll onto its back. Grumbo and Yuvraj: one of their gags |
 | Double-tap | Dogs and jaguar: roll over for a belly rub. Otter: lies on its back with its paws on its chest. Cat: stands up and paws the air. Wolf: howls. Snow leopard: pounces. Grumbo and Yuvraj: the big show |
-| Drag, then let go | Gets picked up, then falls or is thrown. Grumbo lands on his face, Yuvraj like a superhero |
+| Drag, then let go | Gets picked up, then falls or is thrown. Drop it on a window and it stays there. Grumbo lands on his face, Yuvraj like a superhero |
 | Right-click | Menu: follow cursor, stay, sleep, a trick, and quit (Linux) or hide (Windows) |
 
-Options: `--size 300` (height in pixels, default 230), `--do sleep` (start with an activity), `--together` (Linux: keep other pets on screen instead of replacing them).
+Two pets that meet may sniff each other, play tag or nap side by side.
+
 Gags for `--do`: Grumbo has `show drum dance guitar flex burp toot scratch sneeze trip pick`, Yuvraj has `show swipe dodge type dance guitar glitch tangle chai`; both also have `wake` and `land`.
 
-`make check` runs the self-test; every push is also tested on a real Windows desktop.
+Options: `--join` (run next to the other pets), `--size 300` (height in pixels, default 230), `--do sleep` (start with an activity).
+
+`make check` runs the self-test: two simulated hours per pet. Every push is also tested on real Linux and Windows desktops with a real pointer.
+
+**Wayland:** windows and the pointer are hidden from programs there, so climbing, following and hiding behind full-screen apps need GNOME and the switch below. Everything else works without it.
 
 ## Pets
 
@@ -60,13 +85,18 @@ add its rigged model to `assets:` in the Makefile, then in `bake.py` write a tab
 | Grumbo | `grumbo` | Original character, sculpted and animated by `grumbo()` in `bake.py`; part of the code |
 | Yuvraj | `yuvraj` | Cartoon of a real person, sculpted and animated by `yuvraj.py`; not CC0 |
 
-## Quick Settings toggle (GNOME 46)
+## Quick Settings toggle (GNOME 46 to 51)
 
     make install
-    # press Alt+F2, type r, Enter (X11), or log out and in
+    # log out and in (on X11, Alt+F2, r, Enter is enough)
     gnome-extensions enable rottie@desktop-pet
 
-The switch is called **Desktop Pet**; its arrow lists the installed pets. It remembers its state: left on, the pet starts at login. Remove with `gnome-extensions uninstall rottie@desktop-pet`.
+The switch is called **Desktop Pet**. Its arrow lists the installed pets: tick as many as you like. It remembers its state: left on, your pets start at login.
+A paw in the top bar shows whether they are out; it is dimmed while they are off. Remove with `gnome-extensions uninstall rottie@desktop-pet`.
+
+On Wayland, start pets with this switch: it tells them where the pointer and your windows are, which Wayland hides from them.
+
+Tested on every version from 46 to 51 with `tests/extension.py` (needs Docker).
 
 ## License
 

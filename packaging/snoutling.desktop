@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Snoutling
+Comment=A realistic pet that lives on your desktop
+Exec=snoutling
+Icon=snoutling
+Categories=Game;Amusement;
+Keywords=pet;dog;cat;
+StartupNotify=false

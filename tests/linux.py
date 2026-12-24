@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Drives the real program with a real pointer on a private screen, every pet. Needs xdotool, xwininfo, and Xvfb or Xephyr.
 usage: tests/linux.py [PET...]"""
-import concurrent.futures as cf, os, re, shutil, subprocess as sp, sys, tempfile, time
+import concurrent.futures as cf, ctypes, os, re, shutil, subprocess as sp, sys, tempfile, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); EXE = ROOT + "/rottie"
+PETS = sorted(f[:-4] for f in os.listdir(ROOT + "/pets") if f.endswith(".pet"))
 STATES = "idle walk run sit lie sleep bow paw shake sniff jump spin belly pet held groom cute".split()
 SW, SH = 1600, 900
 def gags(pet):  # the clips of a two-legged pet, from the last block of its file
     b = open(f"{ROOT}/pets/{pet}.pet", "rb").read(); k = b.rfind(b"GAGS")
     return [b[k + 12 + 48 * i:][:16].split(b"\0")[0].decode() for i in range(int.from_bytes(b[k + 4:k + 8], "little"))] if k > 0 else []
 
-def screen(n):
-    srv = ["Xvfb", f":{n}", "-screen", "0", f"{SW}x{SH}x24"] if shutil.which("Xvfb") else ["Xephyr", f":{n}", "-screen", f"{SW}x{SH}", "-no-host-grab"]
+def screen(n):  # -noreset: otherwise it turns programs away for a moment whenever the last one leaves
+    srv = ["Xvfb", f":{n}", "-screen", "0", f"{SW}x{SH}x24", "-noreset"] if shutil.which("Xvfb") else ["Xephyr", f":{n}", "-screen", f"{SW}x{SH}", "-no-host-grab"]
     x, env = sp.Popen(srv, stdout=sp.DEVNULL, stderr=sp.DEVNULL), dict(os.environ, DISPLAY=f":{n}")
     for _ in range(100):
         if sp.run(["xwininfo", "-root"], env=env, capture_output=True).returncode == 0: return x, env
@@ -20,7 +21,7 @@ def screen(n):
 class Live:
     def __init__(s, n, pet):
         s.pet, s.fails, s.lines, s.kids, s.tmp = pet, 0, [], [], tempfile.mkdtemp()
-        s.x, s.env = screen(n); s.env["SNOUTLING_LOG"] = "1"
+        s.x, s.env = screen(n); s.env.update(SNOUTLING_LOG="1", XDG_CONFIG_HOME=s.tmp)
     def sh(s, *a): return sp.run(a, env=s.env, capture_output=True, text=True, timeout=20).stdout
     def until(s, f, t=5):
         end = time.time() + t
@@ -31,8 +32,8 @@ class Live:
         return f()
     def check(s, ok, what):
         s.lines.append(f"{'PASS' if ok else 'FAIL'}  {s.pet}: {what}" + ("" if ok else f"   [did: {' '.join(s.states()[-8:])}; window {s.box()}; head {s.head()}; {s.sh('xdotool', 'getmouselocation').strip()}]")); s.fails += not ok
-    def start(s, *a):
-        s.log = open(f"{s.tmp}/{len(s.kids)}.txt", "w+"); p = sp.Popen([EXE, "--pet", s.pet, *a], env=s.env, stderr=s.log, stdout=s.log); s.kids.append(p); return p
+    def start(s, *a, stdin=None):
+        s.log = open(f"{s.tmp}/{len(s.kids)}.txt", "w+"); p = sp.Popen([EXE, "--pet", s.pet, *a], env=s.env, stderr=s.log, stdout=s.log, stdin=stdin); s.kids.append(p); return p
     def said(s): s.log.flush(); return open(s.log.name).read().splitlines()
     def states(s): return [l[6:] for l in s.said() if l.startswith("state ")]
     def head(s): return next((tuple(map(int, l.split()[1:])) for l in reversed(s.said()) if re.fullmatch(r"head -?\d+ -?\d+", l)), None)
@@ -66,11 +67,14 @@ class Live:
         s.check(s.over(x + 4, y + 4) != i, "empty corner lets clicks through"); s.check(s.over(*body) == i, "body catches clicks")
         s.reacts(lambda: s.mouse("mousemove", *s.head(), "click", 1), ["pet"], "tap on the head pets it")
         time.sleep(1); s.reacts(lambda: s.mouse("mousemove", *s.spot(), "click", 1), set(STATES) - {"idle", "pet", "held"} | {"gag"}, "tap on the body starts a trick")
-        s.until(lambda: s.states()[-1] in ("idle", "sit", "lie"), 8); xy = s.spot(); n = len(s.states())
+        s.until(lambda: s.states()[-1] in ("idle", "sit", "lie"), 8); s.menu(1); s.check(s.until(lambda: s.states()[-1] == "sit", 3), "menu: stay here"); time.sleep(1); xy = s.spot(); n = len(s.states())
         s.mouse("mousemove", *xy, "click", "--repeat", 2, "--delay", 90, 1); time.sleep(.8); dbl = (s.states()[n:] or ["nothing"])[0]
         s.check(dbl in ("belly", "cute", "bow", "jump", "gag"), f"double tap: {dbl}")
-        s.until(lambda: s.states()[-1] in ("idle", "sit", "lie"), 9); s.menu(1); s.check(s.until(lambda: s.states()[-1] == "sit", 3), "menu: stay here"); time.sleep(1); floor = s.box()[1]; xy = s.spot()
-        s.mouse("mousemove", *xy, "mousedown", 1); [s.mouse("mousemove", xy[0] + 8 * k, xy[1] - 25 * k) for k in range(1, 11)]; time.sleep(.3); up = s.box()[1]
+        for _ in range(3):  # it may still be getting up, so grab again after a miss
+            s.until(lambda: s.states()[-1] in ("idle", "sit", "lie"), 9); time.sleep(.6); floor = s.box()[1]; xy = s.spot(); s.mouse("mousemove", *xy, "mousedown", 1, "mousemove", xy[0] + 12, xy[1] - 12)
+            if s.until(lambda: s.states()[-1] == "held", 1): break
+            s.mouse("mouseup", 1)
+        [s.mouse("mousemove", xy[0] + 8 * k, xy[1] - 25 * k) for k in range(1, 11)]; time.sleep(.3); up = s.box()[1]
         s.check(s.states()[-1] == "held" and up < floor - 150, f"drag lifts it ({floor} -> {up})")
         s.mouse("mouseup", 1); s.check(s.until(lambda: abs(s.box()[1] - floor) <= 1, 5), "falls back to the floor")
         time.sleep(1); s.check(s.rightclick(), "right click opens the menu")
@@ -80,7 +84,7 @@ class Live:
         s.menu(0); far = 100 if s.box()[0] > SW / 2 - w / 2 else SW - 100; was = s.box()[0]; s.mouse("mousemove", far, 300)
         s.check(s.until(lambda: abs(s.box()[0] + w / 2 - far) < abs(was + w / 2 - far) - 150, 9), "follows the cursor")
         q = s.start("--do", "walk"); s.until(lambda: p.poll() is not None, 5); s.check(p.poll() == 3 and q.poll() is None, f"a new copy replaces it (exit {p.poll()})")
-        s.until(s.head, 5); a = s.box()[0]; s.until(lambda: abs(s.box()[0] - a) > 20); s.check(abs(s.box()[0] - a) > 20, f"walks ({a} -> {s.box()[0]})")
+        s.until(s.head, 5); a = s.box()[0]; time.sleep(2); b = s.box()[0]; s.check(abs(b - a) > 20, f"walks ({a} -> {b})")
         q = s.start("--do", "sit"); s.until(s.head, 5); time.sleep(1); s.menu(4); s.until(lambda: q.poll() is not None, 5); s.check(q.poll() == 0, f"menu: quit (exit {q.poll()})")
     def close(s):
         for p in [*s.kids, s.x]:
@@ -88,6 +92,48 @@ class Live:
             try: p.wait(5)
             except sp.TimeoutExpired: p.kill()
         shutil.rmtree(s.tmp)
+
+class Desk:
+    """A few plain windows and the list a window manager would publish."""
+    def __init__(s, env):
+        s.x = x = ctypes.CDLL("libX11.so.6"); x.XOpenDisplay.restype = ctypes.c_void_p; x.XDefaultRootWindow.restype = x.XCreateSimpleWindow.restype = x.XInternAtom.restype = ctypes.c_ulong
+        s.d = ctypes.c_void_p(x.XOpenDisplay(env["DISPLAY"].encode())); s.root = ctypes.c_ulong(x.XDefaultRootWindow(s.d)); s.wins = []
+    def open(s, x, y, w, h): i = s.x.XCreateSimpleWindow(s.d, s.root, x, y, w, h, 0, 0, 0x5577aa); s.x.XMapRaised(s.d, ctypes.c_ulong(i)); s.wins.append(i); s.tell(); return i
+    def move(s, i, x, y): s.x.XMoveWindow(s.d, ctypes.c_ulong(i), x, y); s.x.XSync(s.d, 0)
+    def close(s, i): s.x.XDestroyWindow(s.d, ctypes.c_ulong(i)); s.wins.remove(i); s.tell()
+    def tell(s):
+        a = ctypes.c_ulong(s.x.XInternAtom(s.d, b"_NET_CLIENT_LIST_STACKING", 0)); v = (ctypes.c_ulong * max(1, len(s.wins)))(*s.wins)
+        s.x.XChangeProperty(s.d, s.root, a, ctypes.c_ulong(33), 32, 0, v, len(s.wins)); s.x.XSync(s.d, 0)
+
+def company(job):  # windows to stand on, and two pets at once
+    s = Live(*job)
+    try:
+        desk = Desk(s.env); low = desk.open(300, 600, 1000, 200); top = desk.open(500, 450, 600, 300); y = lambda: s.box()[1]; does = lambda w: f"does {w}" in s.said()
+        p = s.start("--drop"); s.check(s.until(lambda: does("perch"), 9), "a falling pet lands on a window"); time.sleep(.8); a = s.box(); feet = a[1] + a[3]
+        s.check(abs(feet - 450) < 60, f"it stands on the upper window (window edge 450, feet about {feet - 20})")
+        for k in range(1, 16): desk.move(top, 500 + 6 * k, 450 + 2 * k); time.sleep(.03)
+        time.sleep(.5); b = s.box(); s.check(b[1] - a[1] == 30, f"it rides along when the window moves ({a[:2]} -> {b[:2]})")
+        n = len(s.said()); desk.close(top); s.check(s.until(lambda: "does fall" in s.said()[n:] and "does perch" in s.said()[n:], 6), "window closes: it falls onto the one below"); time.sleep(.6); c = s.box()
+        s.check(abs(c[1] - a[1] - 150) <= 3, f"it stands on the lower window ({a[1]} -> {c[1]})")
+        n = len(s.said()); desk.close(low); s.check(s.until(lambda: "does fall" in s.said()[n:] and abs(y() - 512) < 3, 6), f"no window left: down to the floor ({y()})")
+        other = next(q for q in PETS if q != s.pet); log = s.log; me, s.pet = s.pet, other; q = s.start("--join", "--do", "sit"); s.pet = me
+        s.check(s.until(lambda: "mates 1" in s.said(), 8) and p.poll() is None, "two pets run together and see each other")
+        q2 = s.start("--join", "--do", "sit"); s.until(lambda: p.poll() is not None, 6); s.check(p.poll() == 3 and q.poll() is None, f"--join replaces only the same pet (exit {p.poll()})")
+        s.start("--do", "sit"); s.until(lambda: q.poll() is not None and q2.poll() is not None, 6); s.check(q.poll() == 3 and q2.poll() == 3, "a plain start replaces them all")
+        p = s.start("--feed", "--drop", stdin=sp.PIPE); tell = lambda x: (p.stdin.write(x.encode()), p.stdin.flush())  # as the GNOME extension does on Wayland
+        tell("junk\nw 7,500,450,600,300;9,300,600,1000,200;\nc 100 100\nf 0\n"); s.check(s.until(lambda: does("perch"), 9), "feed: lands on a window it is told about"); time.sleep(.8); a = s.box()
+        tell("w 7,560,480,600,300;9,300,600,1000,200;\n"); time.sleep(.6); b = s.box(); s.check((b[0] - a[0], b[1] - a[1]) == (60, 30), f"feed: rides along ({a[:2]} -> {b[:2]})")
+        seen = lambda: "IsViewable" in s.sh("xwininfo", "-id", str(a[4])); tell("f 1\n"); s.check(s.until(lambda: not seen(), 4), "feed: hides behind a full-screen window"); tell("f 0\n"); s.check(s.until(seen, 4), "feed: comes back")
+        n = len(s.said()); tell("w \n" + "x" * 20000 + "\n"); s.check(s.until(lambda: "does fall" in s.said()[n:], 4) and p.poll() is None, "feed: windows gone, and a broken line does no harm")
+        s.until(lambda: s.states()[-1] in ("idle", "sit", "lie"), 8); m = s.rightclick(); tell(f"c {m[0] + 40} {m[1] + m[3] + 15}\n" if m else ""); time.sleep(2); s.check(m and s.popup(), "feed: the menu waits for the pointer to come in")
+        if m: tell(f"c {m[0] + 40} {m[1] + 20}\n"); time.sleep(1.5); s.check(s.popup(), "feed: the menu stays while the pointer is in it"); tell("c 5 5\n"); s.check(s.until(lambda: not s.popup(), 3), "feed: the menu closes when the pointer leaves")
+        p.stdin.close(); time.sleep(.5); s.check(p.poll() is None, "feed: goes on without the extension")
+        w = s.box()[2]; s.sh("xprop", "-root", "-f", "RESOURCE_MANAGER", "8s", "-set", "RESOURCE_MANAGER", "Xft.dpi:\t192\n"); q = s.start(); s.until(s.head, 5); time.sleep(.5)
+        s.check(abs(s.box()[2] - 2 * w) < 4, f"twice as large on a 200% desktop ({w} -> {s.box()[2]})"); s.sh("xprop", "-root", "-remove", "RESOURCE_MANAGER"); q.kill()
+        s.check(os.path.exists(f"{s.tmp}/snoutling-mood-{s.pet}"), "its mood is remembered")
+    except Exception as e: s.check(False, f"stopped by {e!r}")
+    finally: s.close()
+    print("\n".join(s.lines), flush=True); return s.fails
 
 def live(job):
     s = Live(*job)
@@ -112,10 +158,11 @@ def look(job, env):  # every activity must be drawn whole: not empty, not cut of
     return bad
 
 if __name__ == "__main__":
-    pets = sys.argv[1:] or sorted(f[:-4] for f in os.listdir(ROOT + "/pets") if f.endswith(".pet")); many = max(2, min(4, (os.cpu_count() or 2) // 2))
+    pets = sys.argv[1:] or PETS; many = max(2, min(4, (os.cpu_count() or 2) // 2))
     x, env = screen(89)
     with cf.ThreadPoolExecutor(many) as ex:
         bad = [b for r in ex.map(lambda j: look(j, env), [(p, s) for p in pets for s in dict.fromkeys(STATES + gags(p)) if s not in ("held", "groom", "cute", "fall")]) for b in r]
         print("\n".join("FAIL  " + b for b in bad) or f"PASS  {len(pets)} pets drawn whole in every activity", flush=True); x.terminate(); x.wait()
-        fails = len(bad) + sum(ex.map(live, [(90 + i, p) for i, p in enumerate(pets)]))
+        both = [ex.submit(live, (90 + i, p)) for i, p in enumerate(pets)] + [ex.submit(company, (110 + i, p)) for i, p in enumerate(pets[:3])]
+        fails = len(bad) + sum(f.result() for f in both)
     sys.exit(fails > 0)

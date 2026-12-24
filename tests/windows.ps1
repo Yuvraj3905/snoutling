@@ -5,6 +5,8 @@ Add-Type -ReferencedAssemblies System.Drawing @'
 using System; using System.Runtime.InteropServices; using System.Drawing;
 public static class U {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr p, IntPtr a, string c, string t);
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool r);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
@@ -21,6 +23,13 @@ $exe = Join-Path $Dir 'snoutling.exe'; $out = Join-Path $Dir 'out'; New-Item -Fo
 function Check($ok, $what) { if ($ok) { "PASS  $what" } else { "FAIL  $what"; $script:failed = $true } }
 function Pet { [U]::FindWindow('SnoutlingPet', [NullString]::Value) }
 function Box { $r = New-Object U+RECT; [void][U]::GetWindowRect((Pet), [ref]$r); $r }
+function Named($n) { [U]::FindWindow('SnoutlingPet', $n) }
+function Aim {  # a point on the body, wherever it is now: lying, sitting or standing
+  foreach ($try in 1..20) {
+    $r = Box; $w = $r.R - $r.L; $h = $r.B - $r.T; $q = New-Object U+POINT; $q.X = $r.L + [int]($w * .5)
+    foreach ($f in .6, .7, .78, .85) { $q.Y = $r.T + [int]($h * $f); [void][U]::SetCursorPos($q.X, $q.Y); Start-Sleep -Milliseconds 120; if ([U]::WindowFromPoint($q) -eq (Pet)) { return $q } }
+  }; $q
+}
 function Snap($name) {
   $s = [System.Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object Drawing.Bitmap $s.Width, $s.Height
   $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($s.Left, $s.Top, 0, 0, $i.Size); $i.Save("$out\$name.png"); $g.Dispose(); $i.Dispose()
@@ -50,10 +59,13 @@ Check ([U]::WindowFromPoint($q) -ne (Pet)) 'empty corner lets clicks through'
 [void][U]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 400; $q.X = $x; $q.Y = $y
 Check ([U]::WindowFromPoint($q) -eq (Pet)) 'body catches clicks'
 Click $x $y; Start-Sleep -Milliseconds 900; Snap 'tap'
-Start-Sleep 3; $r = Box; $x = $r.L + [int]($w * .5); $y = $r.T + [int]($h * .6)
-[void][U]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 300; [U]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 60
-foreach ($i in 1..15) { [void][U]::SetCursorPos($x, $y - 15 * $i); Start-Sleep -Milliseconds 25 }
-Start-Sleep -Milliseconds 300; $up = Box; Snap 'drag'; [U]::mouse_event(4,0,0,0,0); Start-Sleep 2; $down = Box
+Start-Sleep 3
+foreach ($try in 1..3) {  # it may lie down or get up while being aimed at, so grab again after a miss
+  $r = Box; $q = Aim; $x = $q.X; $y = $q.Y; [U]::mouse_event(2,0,0,0,0); Start-Sleep -Milliseconds 60
+  foreach ($i in 1..15) { [void][U]::SetCursorPos($x, $y - 15 * $i); Start-Sleep -Milliseconds 25 }
+  Start-Sleep -Milliseconds 300; $up = Box; Snap 'drag'; [U]::mouse_event(4,0,0,0,0); Start-Sleep 2; $down = Box
+  if ($up.T -lt $r.T - 100) { break }
+}
 Check ($up.T -lt $r.T - 100) "drag lifts it ($($r.T) -> $($up.T))"; Check ([math]::Abs($down.T - $r.T) -le 2) "falls back to the floor ($($down.T))"
 [void][U]::PostMessage((Pet), 0x8002, [IntPtr]1, [IntPtr]0x0202); Start-Sleep 1; Snap 'tray-menu'
 [System.Windows.Forms.SendKeys]::SendWait('{DOWN}{ENTER}'); Start-Sleep 1
@@ -62,6 +74,22 @@ Check ((Get-ItemProperty HKCU:\Software\Snoutling).Off -eq 1) 'off is remembered
 $c = Start-Pet '--login' 'login'; Start-Sleep 2; Check (-not $c.HasExited -and -not [U]::IsWindowVisible((Pet))) 'stays off at login'
 $t0 = $c.TotalProcessorTime.TotalMilliseconds; Start-Sleep 3; $c.Refresh(); Check (($c.TotalProcessorTime.TotalMilliseconds - $t0) -lt 60) 'uses no CPU while off'
 $e = Start-Pet '--do sleep' 'sleep'; Start-Sleep 2; Check ([U]::IsWindowVisible((Pet))) 'starting it by hand switches it on'
+# two pets, a window to climb on, and the pet menu's Hide
+$f = Start-Pet '--join --pet maine-coon --do sit' 'join'; Start-Sleep 3
+Check (-not $e.HasExited -and (Named 'maine-coon') -ne 0 -and (Named 'rottweiler') -ne 0) 'two pets run together'; Snap 'two'
+Check ((Get-ItemProperty HKCU:\Software\Snoutling).Pets -eq 'maine-coon;rottweiler;') 'both are remembered'
+(New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1  # other windows would cover it
+$box = [U]::FindWindow([NullString]::Value, 'System Properties'); if ($box -ne 0) { [void][U]::PostMessage($box, 0x10, 0, 0); Start-Sleep -Milliseconds 500 }  # this machine sometimes shows a message
+$form = New-Object Windows.Forms.Form; $form.Text = 'Ledge'; $form.StartPosition = 'Manual'; $form.SetBounds(150, 420, 700, 260); $form.TopMost = $true; $form.Show(); [Windows.Forms.Application]::DoEvents()
+$g = Start-Pet '--join --pet dachshund --do sit --drop' 'perch'
+foreach ($i in 1..25) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }
+$at = New-Object U+RECT; [void][U]::GetWindowRect((Named 'dachshund'), [ref]$at); $form.Location = New-Object Drawing.Point 210, 440
+foreach ($i in 1..8) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }; Snap 'perch'
+$to = New-Object U+RECT; [void][U]::GetWindowRect((Named 'dachshund'), [ref]$to); Check ($to.T - $at.T -eq 20) "rides along when the window moves ($($at.L),$($at.T) -> $($to.L),$($to.T))"
+$form.Close(); foreach ($i in 1..20) { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }
+$g0 = $to; [void][U]::GetWindowRect((Named 'dachshund'), [ref]$to); Check ($to.T -gt $g0.T + 60) "falls when the window closes ($($g0.T) -> $($to.T))"
+[void][U]::PostMessage((Named 'maine-coon'), 0x8001, 0, 0); [void][U]::PostMessage((Named 'dachshund'), 0x8001, 0, 0); [void]$f.WaitForExit(3000); [void]$g.WaitForExit(3000); Start-Sleep -Milliseconds 500
+Check ($f.HasExited -and $g.HasExited -and -not $e.HasExited -and (Get-ItemProperty HKCU:\Software\Snoutling).Pets -eq 'rottweiler;') 'the others can leave on their own'
 $e.Refresh(); "INFO  private memory $([int]($e.PrivateMemorySize64 / 1MB)) MB, working set $([int]($e.WorkingSet64 / 1MB)) MB"
 [void][U]::PostMessage((Pet), 0x10, 0, 0); [void]$e.WaitForExit(3000); Check ($e.HasExited -and $e.ExitCode -eq 0) "closes cleanly (exited $($e.HasExited), code $($e.ExitCode))"
 foreach ($l in 'small', 'walk', 'sit') { foreach ($c in 1, 2) {
