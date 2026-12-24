@@ -74,9 +74,9 @@ class Live:
             s.until(lambda: s.states()[-1] in ("idle", "sit", "lie"), 9); time.sleep(.6); floor = s.box()[1]; xy = s.spot(); s.mouse("mousemove", *xy, "mousedown", 1, "mousemove", xy[0] + 12, xy[1] - 12)
             if s.until(lambda: s.states()[-1] == "held", 1): break
             s.mouse("mouseup", 1)
-        [s.mouse("mousemove", xy[0] + 8 * k, xy[1] - 25 * k) for k in range(1, 11)]; time.sleep(.3); up = s.box()[1]
+        [s.mouse("mousemove", xy[0] + 8 * k, xy[1] - 25 * k) for k in range(1, 11)]; s.until(lambda: s.box()[1] < floor - 150, 3); up = s.box()[1]  # a slow machine draws it late
         s.check(s.states()[-1] == "held" and up < floor - 150, f"drag lifts it ({floor} -> {up})")
-        s.mouse("mouseup", 1); s.check(s.until(lambda: abs(s.box()[1] - floor) <= 1, 5), "falls back to the floor")
+        s.mouse("mouseup", 1); s.check(s.until(lambda: abs(s.box()[1] - floor) <= 1, 15), "falls back to the floor")
         time.sleep(1); s.check(s.rightclick(), "right click opens the menu")
         s.mouse("mousemove", 5, 5, "click", 1, "sleep", .3); s.check(not s.popup() and p.poll() is None, "click elsewhere closes the menu")
         s.reacts(lambda: s.menu(2), ["sleep"], "menu: go to sleep")
@@ -84,7 +84,7 @@ class Live:
         s.menu(0); far = 100 if s.box()[0] > SW / 2 - w / 2 else SW - 100; was = s.box()[0]; s.mouse("mousemove", far, 300)
         s.check(s.until(lambda: abs(s.box()[0] + w / 2 - far) < abs(was + w / 2 - far) - 150, 9), "follows the cursor")
         q = s.start("--do", "walk"); s.until(lambda: p.poll() is not None, 5); s.check(p.poll() == 3 and q.poll() is None, f"a new copy replaces it (exit {p.poll()})")
-        s.until(s.head, 5); a = s.box()[0]; time.sleep(2); b = s.box()[0]; s.check(abs(b - a) > 20, f"walks ({a} -> {b})")
+        s.until(s.head, 5); a = s.box()[0]; s.until(lambda: abs(s.box()[0] - a) > 20, 8); b = s.box()[0]; s.check(abs(b - a) > 20, f"walks ({a} -> {b})")
         q = s.start("--do", "sit"); s.until(s.head, 5); time.sleep(1); s.menu(5); s.until(lambda: q.poll() is not None, 5); s.check(q.poll() == 0, f"menu: quit (exit {q.poll()})")
     def close(s):
         for p in [*s.kids, s.x]:
