@@ -47,7 +47,7 @@ install: all
 	install -Dm644 -t $(EXT) extension/metadata.json extension/extension.js extension/paw-symbolic.svg
 
 # Downloads for other people, in dist/. Built inside Ubuntu 22.04 so they also run on older systems.
-VERSION = 1.0.0
+VERSION = 1.1.0
 
 package: all
 	packaging/linux.sh $(VERSION)

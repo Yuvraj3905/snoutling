@@ -688,7 +688,7 @@ static void think(void) {  // choose what to do next
     const Mate *m = nearest(1.1f * S);
     if (m && self < m->id && !d.stay) { beside(m, 1.4f, WALK); return; }  // two pets in one place
     float tired = clampf(1.5f - d.energy + (night() ? .5f : 0), .5f, 2);
-    if (d.st == LIE && frand(0, 1) < K->lie_sleep * tired) { act(SLEEP); if (night()) d.dur *= 1.8f; return; }
+    if (d.st == LIE && !d.follow && frand(0, 1) < K->lie_sleep * tired) { act(SLEEP); if (night()) d.dur *= 1.8f; return; }
     if (d.st == SIT && frand(0, 1) < K->sit_lie * tired) { act(LIE); return; }
     if (!d.stay && !d.follow) {
         if (invite()) return;
@@ -698,7 +698,7 @@ static void think(void) {  // choose what to do next
     }
     float w[NSTATE]; for (int i = 0; i < NSTATE; i++) w[i] = K->wander[i] * (i == RUN || i == JUMP || i == SPIN ? 2.2f - 1.1f * tired : i == SIT || i == LIE || i == SLEEP ? tired : 1);
     int n = pick(w, d.st == GROOM || d.st == CUTE ? d.st : -1);
-    if ((d.stay || d.follow) && (n == WALK || n == RUN)) n = IDLE;
+    if (((d.stay || d.follow) && (n == WALK || n == RUN)) || (d.follow && n == SLEEP)) n = IDLE;
     if (n == WALK) go_to(clampf(d.x + (frand(0, 1) < .5f ? -1 : 1) * frand(2.5f, 9) * S, lo, hi), WALK);
     else if (n == RUN) go_to(frand(lo, hi), RUN);
     else act(n);
@@ -1125,6 +1125,10 @@ static void soak(const char *name) {
         curx = k & 1 ? frand(200, 900) : frand(2400, 3100); go(IDLE, 5); int i = 0;
         while (i < 60 * 40 && fabsf(curx - d.x) > 1.6f * S) update(1 / 60.f), i++;
         if (i == 60 * 40) { fprintf(stderr, "%s does not follow: x %.0f cursor %d, %s\n", name, d.x, curx, names[d.st]); exit(1); }
+    }
+    for (int k = 0; k < 4000; k++) {  // nor doze off while the pointer rests next to it: it would be left behind
+        curx = d.x; go(k & 1 ? LIE : IDLE, 1); think();
+        if (d.st == SLEEP) { fprintf(stderr, "%s falls asleep while following\n", name); exit(1); }
     }
     for (int i = 0; i < NSTATE; i++) if (K->wander[i] > 0 || K->tricks[i] > 0 || i == SLEEP || i == HELD || i == (int)K->dbl) if (!seen[ngag && i == CUTE ? GAG : i]) { fprintf(stderr, "%s never does '%s'\n", name, names[i]); exit(1); }
     refresh = 60; where = ledge_now; nareas = 0;
