@@ -140,6 +140,22 @@ static void shape_input(void) {  // only the pet itself catches clicks; everythi
     XRectangle r[NCAP]; for (int i = 0; i < NCAP; i++) { float x, y, R; hit_square(i, &x, &y, &R); r[i] = (XRectangle){x - R, y - R, 2 * R, 2 * R}; }
     XShapeCombineRectangles(X, win, ShapeInput, 0, 0, r, NCAP, ShapeSet, Unsorted);
 }
+static float machine_busy(void) {
+    static unsigned long long was[2]; unsigned long long v[8] = {0}, all = 0, idle; FILE *f = fopen("/proc/stat", "r"); if (!f) return -1;
+    int n = fscanf(f, "cpu %llu %llu %llu %llu %llu %llu %llu %llu", v, v + 1, v + 2, v + 3, v + 4, v + 5, v + 6, v + 7); fclose(f); if (n < 5) return -1;
+    for (int i = 0; i < 8; i++) all += v[i];
+    idle = v[3] + v[4]; double da = all - was[0], di = idle - was[1]; int first = !was[0]; was[0] = all; was[1] = idle;
+    return first || da <= 0 || di < 0 ? -1 : clampf(1 - di / da, 0, 1);
+}
+static int machine_low(void) {
+    int low = 0; DIR *dir = opendir("/sys/class/power_supply"); if (!dir) return 0;
+    for (struct dirent *e; (e = readdir(dir));) {
+        static const char *const what[] = {"type", "scope", "status", "capacity"}; char v[4][32] = {""};  // a scope of 'Device' is a mouse or headset
+        for (int i = 0; i < 4; i++) { char p[400]; snprintf(p, sizeof p, "/sys/class/power_supply/%s/%s", e->d_name, what[i]); FILE *f = fopen(p, "r"); if (f) { if (fscanf(f, "%31s", v[i]) != 1) *v[i] = 0; fclose(f); } if (!i && strcmp(v[0], "Battery")) break; }
+        if (!strcmp(v[0], "Battery") && strcmp(v[1], "Device") && !strcmp(v[2], "Discharging") && *v[3] && atoi(v[3]) <= 20) low = 1;
+    }
+    closedir(dir); return low;
+}
 static int menu(int x, int y) {  // tiny modal popup; returns the chosen row or -1
     float k = screen_scale(); int n = NMENU, rh = 30 * k, mw = 170 * k, mh = n * rh + 8, sel = -1, done = 0, away = 0, been_in = 0, quiet = 0, sc = DefaultScreen(X); Rect a = area_at(x);
     x = clampf(x, a.x, a.x + a.w - mw); y = clampf(y - mh, a.y, a.y + a.h - mh);

@@ -88,7 +88,7 @@ typedef struct { int nf; float dur, speed; const Q *q; const V3 *root; float *li
 
 // Optional last block: a two-legged pet brings a clip for everything it does. The first ones have fixed jobs, the rest are gags.
 enum { G_IDLE, G_SIT, G_SLEEP, G_HELD, G_FALL, G_LAND, G_PET, G_WAKE, G_SHOW, NFIXED, MAXGAG = 64 };
-enum { STAR, PUFF, BUBBLE, NOTE, HEART, DROP, DUST, ZED, HOLO, POW, GLINT, CHAI, CABLE, FLAME, BOLT, FROST, RING, ORB, SPEAR, SHIELD, METEOR, WARP, ECHO, SPARK, RIPPLE, NKIND };
+enum { STAR, PUFF, BUBBLE, NOTE, HEART, DROP, DUST, ZED, HOLO, POW, GLINT, CHAI, CABLE, FLAME, BOLT, FROST, RING, ORB, SPEAR, SHIELD, METEOR, WARP, ECHO, SPARK, RIPPLE, CUP, NKIND };
 typedef struct { char name[16]; int nf; float dur, yaw, wander, trick; int loop, cue, ncue; } Gag;
 typedef struct { float t; int kind, bone; V3 at; } Cue;
 typedef struct { V3 hat; float eye, yaw, brow, belly; } Extra;  // what bones cannot express
@@ -326,6 +326,9 @@ static const char *FS_FX = "precision highp float; in vec2 g; out vec4 o; unifor
 "  vec3 k=mix(vec3(.20,.13,.12),vec3(1.,.5,.12),smoothstep(.10,.0,abs(sin(p.x*9.+2.*sin(p.y*7.)))-.05)*.9+smoothstep(.1,-.35,p.y)*.35); o=mix(f,vec4(k*alpha,alpha),a); return; }\n"
 " if(kind==21){ float i=smoothstep(.34,.0,abs(p.x))*.55+smoothstep(.05,.0,abs(p.x))*.9+.5*smoothstep(.03,.0,abs(p.x-zig(p.y*6.+20.,floor(age*20.))*.6)); o=lite(tint,i*smoothstep(1.05,.5,abs(p.y))); return; }\n"
 " if(kind==23){ float i=smoothstep(1.,.0,r); o=lite(tint,i*i*1.3+smoothstep(.35,.2,r)); return; }\n"
+" if(kind==25){ d=min(length(p-vec2(.12,.15))-.74,min(length(p+vec2(.52,.68))-.13,length(p+vec2(.76,.88))-.07)); vec2 q=(p-vec2(.07,.04))/.66; float y=q.y+.22;\n"  // thought bubble with a steaming cup
+"  float cup=min(max(abs(q.x)-.50-.10*y,abs(y)-.42),abs(length(vec2(q.x-.60,y))-.22)-.07), steam=max(abs(abs(q.x)-.20-.06*sin(q.y*9.-age*4.))-.05,abs(q.y-.62)-.24), w=fwidth(p.x)*2.;\n"
+"  c=mix(vec3(.99,.98,.95),vec3(.72,.70,.68),smoothstep(w,-w,steam)); c=mix(c,vec3(.80,.36,.22)+.12*y,smoothstep(w,-w,cup)); c=mix(c,vec3(.25),smoothstep(-w,w,d)); o=vec4(c,1)*smoothstep(w,-w,d-.05)*alpha; return; }\n"
 " if(kind==1||kind==6){ d=1.; for(int i=0;i<6;i++){ float a=float(i)*1.047+seed; d=min(d,length(p-.48*vec2(cos(a),sin(a)))-.36-.08*sin(seed*7.+float(i)*2.)); } d=min(d,r-.5);\n"
 "  c=(kind==1?vec3(.62,.74,.22):vec3(.74,.66,.55))*(.8+.25*p.y); o=vec4(c,1)*smoothstep(.02,-.35,d)*alpha*.8; return; }\n"
 " if(kind==2){ float rim=smoothstep(.55,.95,r), hi=smoothstep(.22,.05,length(p-vec2(-.4,.42))); float a=smoothstep(1.,.95,r)*(.22+.55*rim)+hi*.7; a=min(a,1.)*alpha; o=vec4(mix(vec3(.70,.88,.95),vec3(1),hi)*a,a); return; }\n"
@@ -416,13 +419,13 @@ static const struct { float life, size, grow, rise, spread, gravity; int stuck; 
     [HEART] = {1.4f, .10f, .02f, .5f, .25f, 0, 0}, [DROP] = {.8f, .045f, 0, .5f, .9f, -3, 0}, [DUST] = {.7f, .10f, .16f, .25f, .9f, 0, 0}, [ZED] = {2.2f, .10f, .06f, .40f, .12f, 0, 0},
     [HOLO] = {1.5f, .20f, 0, 0, 0, 0, 1}, [POW] = {.45f, .12f, .16f, 0, 0, 0, 0}, [GLINT] = {.7f, .20f, 0, 0, 0, 0, 1}, [CHAI] = {4.2f, .115f, 0, 0, 0, 0, 1}, [CABLE] = {3.1f, .36f, 0, 0, 0, 0, 1},
     [FLAME] = {.62f, .11f, .13f, .55f, .16f, 0, 0}, [BOLT] = {.34f, .56f, 0, 0, 0, 0, 1}, [FROST] = {2.5f, .40f, 0, 0, 0, 0, 1}, [RING] = {.75f, .15f, 1.05f, 0, 0, 0, 0}, [ORB] = {1.15f, .19f, .04f, 0, 0, 0, 1}, [SPEAR] = {4.5f, .62f, 0, 0, 0, 0, 1},
-    [SHIELD] = {3.4f, .98f, 0, 0, 0, 0, 1}, [METEOR] = {.72f, .30f, 0, 0, 0, 0, 1}, [WARP] = {.62f, .85f, 0, 0, 0, 0, 1}, [ECHO] = {4.3f, .1f, 0, 0, 0, 0, 1}, [SPARK] = {1.1f, .030f, 0, .55f, .14f, 0, 0}, [RIPPLE] = {.95f, .07f, .30f, 0, 0, 0, 0}};
+    [SHIELD] = {3.4f, .98f, 0, 0, 0, 0, 1}, [METEOR] = {.72f, .30f, 0, 0, 0, 0, 1}, [WARP] = {.62f, .85f, 0, 0, 0, 0, 1}, [ECHO] = {4.3f, .1f, 0, 0, 0, 0, 1}, [SPARK] = {1.1f, .030f, 0, .55f, .14f, 0, 0}, [RIPPLE] = {.95f, .07f, .30f, 0, 0, 0, 0}, [CUP] = {9, .30f, 0, 0, 0, 0, 1}};
 static V3 tint = {.16f, .80f, 1}; static float power, gone, echo;  // the color of the power in use, how strong, how far teleported away, how far apart the doubles are
 static void powers(float dt, float aura) {
     static const V3 color[NKIND] = {[FLAME] = {1, .36f, .06f}, [BOLT] = {.56f, .42f, 1}, [FROST] = {.45f, .82f, 1}, [SPEAR] = {1, .74f, .22f}, [METEOR] = {1, .40f, .10f}, [WARP] = {.92f, .26f, .95f}, [ECHO] = {.92f, .26f, .95f}};
     V3 to = {.16f, .80f, 1}; float on = .7f * aura; gone = echo = 0;
     for (int i = 0; i < nfx; i++) {
-        const Fx *a = &fx[i]; if (a->kind <= CABLE || a->kind == SPARK || a->kind == RIPPLE) continue;
+        const Fx *a = &fx[i]; if (a->kind <= CABLE || a->kind == SPARK || a->kind >= RIPPLE) continue;
         on = 1; if (color[a->kind].x) to = color[a->kind];
         if (a->kind == WARP) gone = smooth(0, .22f, a->age) * smooth(a->life, .40f, a->age);
         if (a->kind == ECHO) echo = smooth(0, .4f, a->age) * smooth(a->life, a->life - .4f, a->age);
@@ -459,9 +462,11 @@ static void draw_fx(const Q *D, Q body, float slide, float dt) {
         if (a.kind == FLAME || a.kind == SPARK) al = smooth(1, .5f, k) * smooth(0, .1f, k);
         if (a.kind == METEOR) p = add(p, mul(v3(ahead.x < 0 ? -.62f : .62f, .95f, 0), 1 - k)), ang = ahead.x < 0 ? .58f : -.58f;
         if (a.kind == SPEAR) { V3 u = sub(project(wpos[a.bone]), project(wpos[a.bone - 1])); ang = atan2f(-u.y, u.x) + 1.571f + 6.283f * 3 * smooth(.6f, 1.9f, a.age); s *= smooth(0, .25f, a.age); }
+        if (a.kind == CUP) p = add(p, v3(.50f, .44f, 0)), s *= smooth(0, .25f, a.age), p.y = fminf(p.y, GROUND + 2.35f);
         if (a.kind == SHIELD) s *= .85f + .15f * smooth(0, .3f, a.age);
         if (a.kind == NOTE || a.kind == ZED || a.kind == HEART) p.x += .05f * sinf(a.age * 5 + a.seed), ang = .25f * sinf(a.age * 4 + a.seed);
-        fx[kept++] = a; V3 q = project(p); al *= smooth(1.2f * s * S, (1.2f * s + .25f) * S, q.y);  // gone before the window's top edge cuts it off
+        fx[kept++] = a; V3 q = project(p); if (a.kind == CUP) q.x = fminf(q.x, W - 1.1f * s * S);
+        al *= smooth(1.2f * s * S, (1.2f * s + .25f) * S, q.y);  // gone before the window's top edge cuts it off
         if (a.kind == SPARK || a.kind == RIPPLE) al *= smooth(1.2f * s * S, (1.2f * s + .3f) * S, fminf(q.x, W - q.x));
         glUniform4f(fAt, q.x / W * 2 - 1, 1 - q.y / H * 2, 2 * s * S / W, 2 * s * flat * S / H); glUniform1f(fAge, a.age); glUniform1f(fAng, ang); glUniform1i(fKind, a.kind); glUniform1f(fAlpha, al); glUniform1f(fSeed, a.seed);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
@@ -516,7 +521,7 @@ static struct {
     float yaw, vyaw, tyaw, gait, run, phase, height, clock;
     unsigned long perch, skip, leap;        // the window it stands on, ignores while falling, wants to jump onto
     float lx, ly, lw; int px, py;           // the free stretch of that window's top edge, and where the window was
-    float energy, fond, fuss, sulk; int hello;  // moods: 0..1, 0..1, recent bother, seconds left of sulking, wants to greet you
+    float energy, fond, fuss, sulk; int hello, nudge;  // moods: 0..1, 0..1, recent bother, seconds left of sulking, wants to greet you, to suggest a break
     unsigned long to; int want, part, answered; float social;  // the pet it plays with, at what, how far along; seconds until the next idea
     float cute, wag, wagamp, blink, nextblink, lookx, looky, glance, glanceyaw, ear, vear, attention, swing, vswing;
     Post p, v;
@@ -545,6 +550,7 @@ enum { GREET = 1, CHASE, NAP };
 typedef struct { unsigned long id, to; int x, y, st, dir, want; } Mate;
 static Mate mates[16]; static int nmates; static unsigned long self;
 static int hour = 12;
+static float heat; static int hot, weak, breaks, act_hot, act_weak;  // the computer: how busy lately, too busy, battery nearly empty; break reminders wanted
 
 static float floor_at(float x) { if (d.perch) return d.ly - .02f * S; Rect r = area_at(x); return r.y + r.h - .10f * S; }  // leaves room for the paws nearest the viewer
 static void bounds(float *lo, float *hi) {
@@ -673,13 +679,15 @@ static void answer(void) {  // another pet wants to play with this one
     }
 }
 
-static int night(void) { return hour >= 22 || hour < 6; }
+static int night(void) { return weak || hour >= 22 || hour < 6; }  // or the battery is nearly empty
 static void think(void) {  // choose what to do next
     float lo, hi; bounds(&lo, &hi); int up = d.perch != 0;
     if (d.leap && d.st == IDLE && !up) { leap(); return; }
+    if (d.nudge && d.stay) d.hello = 9;  // suggests the break from where it is
     if (d.hello || left_behind()) {
-        if (up && (curx < lo || curx > hi)) { hop_down(); return; }
+        if (d.hello < 9 && up && (curx < lo || curx > hi)) { hop_down(); return; }
         if (fabsf(curx - d.x) > 1.6f * S && (!d.hello || d.hello++ < 3)) { go_to(clampf(curx, lo, hi), d.hello || fabsf(curx - d.x) > 5 * S ? RUN : WALK); return; }
+        if (d.nudge) { d.nudge = d.hello = 0; d.wagamp = 1; d.attention = 8; int b = ngag ? TAIL4 : HEAD; emit(&(Cue){0, CUP, b, J[b]}); if (ngag) gag(G_WAKE); else act(BOW); return; }
         if (d.hello) { d.hello = 0; d.wagamp = 1; d.attention = 8; act(K->tricks[JUMP] > 0 ? JUMP : (int)K->dbl); return; }
     }
     if (d.want && play()) return;
@@ -698,13 +706,14 @@ static void think(void) {  // choose what to do next
     }
     float w[NSTATE]; for (int i = 0; i < NSTATE; i++) w[i] = K->wander[i] * (i == RUN || i == JUMP || i == SPIN ? 2.2f - 1.1f * tired : i == SIT || i == LIE || i == SLEEP ? tired : 1);
     int n = pick(w, d.st == GROOM || d.st == CUTE ? d.st : -1);
+    if (hot && (n == RUN || n == JUMP || n == SPIN)) n = SIT;
     if (((d.stay || d.follow) && (n == WALK || n == RUN)) || (d.follow && n == SLEEP)) n = IDLE;
     if (n == WALK) go_to(clampf(d.x + (frand(0, 1) < .5f ? -1 : 1) * frand(2.5f, 9) * S, lo, hi), WALK);
     else if (n == RUN) go_to(frand(lo, hi), RUN);
     else act(n);
 }
 static void bothered(float how) {  // too much at once and it runs off
-    d.want = 0; d.to = 0; d.leap = 0; d.hello = 0;
+    d.want = 0; d.to = 0; d.leap = 0; d.hello = d.nudge = 0;
     if ((d.fuss += how) < 7) return;
     float lo, hi; bounds(&lo, &hi); d.fuss = 0; d.sulk = 15; d.follow = 0; d.wagamp = 0; say("sulk"); go_to(curx > d.x ? lo : hi, RUN);
 }
@@ -920,8 +929,10 @@ static Frame update(float dt) {
     if (c > d.nextblink) { d.blink += dt * 9; if (d.blink > 2) d.blink = 0, d.nextblink = c + frand(1.5f, 6); }
     float lid = d.blink > 1 ? 2 - d.blink : d.blink;
     f.blink = clampf(fmaxf(lid, d.p[EYE] > .04f ? d.p[EYE] : 0), 0, 1);
-    float br = d.st == SLEEP ? 1.7f : d.run > .3f ? 9 : 2.6f; static float bp; bp = fmodf(bp + br * dt, 6.2831853f);
-    f.breath = (d.st == SLEEP ? .020f : .013f) * sinf(bp);
+    static float pant, sweat; pant += ((hot && d.st != SLEEP && d.st != HELD) - pant) * (1 - expf(-1.5f * dt)); int brow = ngag ? TAIL4 : HEAD;
+    if (pant > .5f && (sweat -= dt) < 0) sweat = frand(.25f, .7f), emit(&(Cue){0, DROP, brow, add(J[brow], v3(0, .14f, 0))}), fx[nfx - 1].size *= 1.5f;
+    float br = d.st == SLEEP ? 1.7f : pant > .5f ? 15 : d.run > .3f ? 9 : 2.6f; static float bp; bp = fmodf(bp + br * dt, 6.2831853f);
+    f.breath = (d.st == SLEEP ? .020f : .013f + .012f * pant) * sinf(bp); if (!ngag) p->q[HEAD] = qmul(rx(3.5f * pant * sinf(bp)), p->q[HEAD]);
     if (ngag) f.blink = clampf(fmaxf(lid, ex.eye), 0, 1), f.breath += ex.belly, f.hat = ex.hat, f.brow = ex.brow;
     f.yaw = d.yaw + ex.yaw * d.dir; f.height = d.height; f.roll = d.p[ROLL] * (d.dir > 0 ? 1 : -1); f.sink = d.p[SINK];
     f.shadow = clampf(1 - (floor_at(d.x) - d.y) / (.5f * S), 0, 1) * (1 - .5f * clampf(d.height, 0, 1));
@@ -957,49 +968,68 @@ static void pointer_up(int x, int y) {
         else ui.tap = now(), ui.head = hypotf(x - wx - h.x, y - wy - h.y) < K->headr * S;
     }
 }
-enum { NMENU = 5 };
+enum { NMENU = 6 };
+static double moved, since;  // when the pointer last moved, when this stretch of work began
 #ifdef _WIN32
 #define LEAVE "Hide"  // the tray icon stays, to bring it back
 #else
 #define LEAVE "Quit"
 #endif
 static const char *menu_item(int i) {
-    const char *it[NMENU] = {d.follow ? "Stop following" : "Follow my cursor", d.stay ? "Wander again" : "Stay here", d.st == SLEEP ? "Wake up" : "Go to sleep", ngag ? "Put on a show" : (int)K->dbl == CUTE ? "Do something cute" : "Belly rub", LEAVE};
+    const char *it[NMENU] = {d.follow ? "Stop following" : "Follow my cursor", d.stay ? "Wander again" : "Stay here", d.st == SLEEP ? "Wake up" : "Go to sleep", ngag ? "Put on a show" : (int)K->dbl == CUTE ? "Do something cute" : "Belly rub", breaks ? "No break reminders" : "Remind me of breaks", LEAVE};
     return it[i];
 }
+static void save_mood(void);
 static int menu_pick(int m) {  // returns 1 for the last item
     ui.last = now();
     if (m == 0) d.follow = !d.follow, d.stay = 0, d.attention = 3, go(IDLE, .1f);
     if (m == 1) { d.stay = !d.stay; d.follow = 0; go(d.stay ? SIT : IDLE, d.stay ? 8 : .5f); }
     if (m == 2) { if (d.st != SLEEP) go(SLEEP, 600); else if (ngag) gag(G_WAKE); else go(BOW, 2.2f); }
     if (m == 3) show_off();
-    return m == 4;
+    if (m == 4) breaks = !breaks, since = now(), save_mood();
+    return m == NMENU - 1;
 }
 static void areas_changed(void) { float lo, hi; read_areas(); bounds(&lo, &hi); if (d.st != HELD) d.x = clampf(d.x, lo, hi); d.tx = clampf(d.tx, lo, hi); }
 #define AWAY 300  // seconds without moving the pointer that count as having been away
+static float worked = 50 * 60;  // seconds of work after which a break is due
+enum { BACK = 1, DUE };
+static int watch(double t, int active) {  // are you there, and for how long already?
+    int r = 0; if (!moved) moved = since = t;
+    if (active) { if (t - moved > AWAY) since = t, r = BACK; moved = t; }
+    if (t - since > worked && t - moved < 60) since = t, r = DUE;
+    return r;
+}
+static void feel(float busy, int low) {  // every two seconds: how the computer is doing. busy < 0: not known
+    if (busy >= 0) heat += (busy - heat) * .1f;
+    int h = heat > (hot ? .6f : .85f); if (h && !hot) say("pant");
+    hot = h; if (low == weak) return;
+    weak = low; if (low) d.energy = fminf(d.energy, .15f), say("battery low"); else d.energy = fmaxf(d.energy, .6f), d.wagamp = 1, say("charged");
+}
 // Platform files: list windows through add_window, tell the others about this pet, list them, keep a line of text.
 static void read_ledges(void); static void share(Mate m); static void read_mates(void);
+static float machine_busy(void); static int machine_low(void);  // share of processor time in use since the last call, or -1; running on a battery that is nearly empty
 static void remember(const char *text); static int recall(char *text, int n);
 static void load_mood(void) {
     char t[80]; float fond, energy; long long then; d.fond = .3f; d.energy = .8f; d.social = 8;
-    if (recall(t, sizeof t) && sscanf(t, "%f %f %lld", &fond, &energy, &then) == 3 && isfinite(fond) && isfinite(energy)) {
+    if (recall(t, sizeof t) && sscanf(t, "%f %f %lld %d", &fond, &energy, &then, &breaks) >= 3 && isfinite(fond) && isfinite(energy)) {
         float hours = clampf((time(0) - then) / 3600.f, 0, 1e4f);  // it rests and slowly forgets while it is off
         d.fond = clampf(fond - hours / 2000, .1f, 1); d.energy = clampf(energy + hours, 0, 1);
     }
 }
-static void save_mood(void) { char t[80]; snprintf(t, sizeof t, "%.3f %.3f %lld", d.fond, d.energy, (long long)time(0)); remember(t); }
+static void save_mood(void) { char t[80]; snprintf(t, sizeof t, "%.3f %.3f %lld %d", d.fond, d.energy, (long long)time(0), breaks); remember(t); }
 static void look_around(double t) {
-    static double ledge_at, mate_at, minute_at; int x = 0, y = 0;
+    static double ledge_at, mate_at, minute_at, feel_at, power_at; static int low; int x = 0, y = 0;
     if (t > minute_at) { if (minute_at) save_mood(); minute_at = t + 60; time_t c = time(0); struct tm *l = localtime(&c); if (l) hour = l->tm_hour; }
+    if (t > power_at) power_at = t + 15, low = machine_low();
+    if (t > feel_at) feel_at = t + 2, feel(act_hot ? 1 : machine_busy(), low || act_weak);
     if (d.perch) { int there = ledge_now(d.perch, &x, &y); ride(there, x, y); }
     if (t > ledge_at) { ledge_at = t + (d.perch || d.leap || d.vy || d.st == HELD ? .25 : 1); nledges = 0; read_ledges(); settle(); }
     if (t > mate_at) { mate_at = t + .1; share((Mate){self, d.to, (int)d.x, (int)d.y, d.st, d.dir, d.want}); int was = nmates; nmates = 0; read_mates(); if (chatty && nmates != was) fprintf(stderr, "mates %d\n", nmates); }
 }
 static int wants_cursor(void) { return ui.frame % 4 == 0 || d.st == HELD; }
 static void cursor_at(int x, int y) {
-    static double moved; double t = now();
-    if (abs(x - curx) + abs(y - cury) > 3) { if (moved && t - moved > AWAY && d.st != HELD) { d.hello = 1; d.want = 0; go(IDLE, .3f); say("welcome back"); } moved = t; }
-    if (!moved) moved = t;
+    int news = watch(now(), abs(x - curx) + abs(y - cury) > 3);
+    if (d.st != HELD && (news == BACK || (news == DUE && breaks))) { d.hello = 1; d.nudge = news == DUE; d.want = 0; go(IDLE, .3f); say(news == DUE ? "take a break" : "welcome back"); }
     if (abs(x - curx) + abs(y - cury) > 3 && hypotf(x - d.x, y - d.y + S) < 6 * S) d.attention = 3;
     curx = x; cury = y;
 }
@@ -1099,7 +1129,8 @@ static void soak(const char *name) {
             if (e == 11) menu_pick(2);
             if (e == 12) bothered(1.5f), go(HELD, 1e9f), d.vx = d.vy = 0;
             if (e == 15) for (int k = 0; k < 8; k++) tapped(0);
-            if (e == 14) d.hello = 1, go(IDLE, .3f);
+            if (e == 14) d.hello = 1, d.nudge = rand() & 1, go(IDLE, .3f);
+            if (e >= 16 && e < 20) for (int k = 0; k < 40; k++) feel(e & 1, e > 17);
             if (e == 13) {  // a screen comes or goes
                 moved = 1; nareas = 3 - nareas;
                 for (int k = 0; k < 2; k++) { typeof(d) t = d; d = pet[!p]; pet[!p] = t; d.perch = 0; bounds(&lo, &hi); d.x = clampf(d.x, lo, hi); d.y = fminf(d.y, floor_at(d.x)); d.tx = clampf(d.tx, lo, hi); }
@@ -1117,9 +1148,9 @@ static void soak(const char *name) {
         KEEP(f.blink >= 0 && f.blink <= 1 && f.shadow >= 0 && f.shadow <= 1);
         if (i == 3600 * 60) KEEP(seen[SLEEP] > 0);  // naps without being told to
     }
-    static const char *const all[] = {"perch", "leap", "hop down", "fall", "nap together", "greet", "chase", "run after", "come to you", "sulk"};
+    static const char *const all[] = {"perch", "leap", "hop down", "fall", "nap together", "greet", "chase", "run after", "come to you", "sulk", "pant", "battery low", "charged"};
     for (unsigned i = 0; i < sizeof all / sizeof *all; i++) if (!strstr(heard, all[i])) { fprintf(stderr, "%s never does: %s\n", name, all[i]); exit(1); }
-    memset(&pet, 0, sizeof pet); nledges = 0; nmates = 0; d.perch = 0; d.want = 0; d.sulk = 0; d.hello = 0; d.leap = 0; hour = 12;
+    memset(&pet, 0, sizeof pet); nledges = 0; nmates = 0; d.perch = 0; d.want = 0; d.sulk = 0; d.hello = d.nudge = 0; d.leap = 0; hour = 12; heat = 0; hot = weak = nfx = 0;
     d.follow = 1; d.stay = 0; nareas = 2;  // it must come when following, from anywhere to anywhere
     for (int k = 0; k < 20; k++) {
         curx = k & 1 ? frand(200, 900) : frand(2400, 3100); go(IDLE, 5); int i = 0;
@@ -1165,6 +1196,10 @@ static void selftest(const char *only) {
     }
     assert(!parse_pet(same, z));
     free(b);  // 'same' is the loaded pet now
+    int due = 0, back = 0; moved = 0;  // four hours: work with short pauses, an hour away, work again
+    for (int s = 1; s <= 4 * 3600; s++) { int r = watch(s, s < 7200 ? s % 200 < 100 : s > 10800); due += r == DUE; back += r == BACK; assert(r != DUE || s < 7260 || s > 10800 + worked); }
+    assert(due == 3 && back == 1); moved = 0;
+    float b0 = machine_busy(), b1 = machine_busy(); assert(b0 <= 1 && b1 <= 1); int low = machine_low(); assert(low == 0 || low == 1);
     float v = 0, x = 0; for (int i = 0; i < 600; i++) x = spring(x, &v, 1, 7, 1 / 60.f);
     assert(fabsf(x - 1) < 1e-3f);
     puts("ok");
@@ -1187,7 +1222,7 @@ int main(int argc, char **argv) {
     }
     if (test) { selftest(named ? petname : 0); return 0; }  // every pet, or the one named
     chatty = getenv("SNOUTLING_LOG") != 0;
-        const char *bad = load_named(petname);
+    const char *bad = load_named(petname);
     if (bad) { char m[200]; snprintf(m, sizeof m, "pet '%.60s': %s", petname, bad); complain(m); return 1; }
     int clip = doing ? gag_named(doing) : -1; if (clip < G_FALL || clip == G_PET) clip = -1;  // the others are ordinary activities
     int start = doing && clip < 0 ? state_named(doing) : IDLE;
@@ -1201,8 +1236,13 @@ int main(int argc, char **argv) {
     else if (start == WALK || start == RUN) { float lo, hi; bounds(&lo, &hi); go_to(hi - d.x > d.x - lo ? hi : lo, start); }
     else if (start == CUTE) act(start);
     else if (doing) go(start, !shot ? 6 : start == SHAKE || start == JUMP || start == SPIN || start == PAW || start == PET ? 3 : 1e3f);
+    const char *pretend = getenv("SNOUTLING_PRETEND");  // for the tests and the demo
+    if (pretend && !strcmp(pretend, "busy")) act_hot = 1, heat = 1, feel(1, 0);
+    if (pretend && !strcmp(pretend, "low")) act_weak = 1;
+    if (pretend && !strcmp(pretend, "break")) { worked = 6; if (shot) d.stay = d.nudge = 1, go(IDLE, .1f); }  // seconds
     if (shot) return save_shot(shot, at);
     if (join && !drop_in) { float lo, hi; bounds(&lo, &hi); d.x = frand(lo, hi); d.y = floor_at(d.x); }  // not on top of the others
     if (drop_in) d.y = areas[0].y + S, go(IDLE, 25);
-    load_mood(); ui.last = now(); int code = platform_run(); save_mood(); return code;
+    load_mood(); ui.last = now();
+    int code = platform_run(); save_mood(); return code;
 }

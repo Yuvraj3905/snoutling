@@ -66,6 +66,13 @@ static int recall(char *text, int n) {
     char k[80]; wchar_t key[80], w[80]; DWORD z = sizeof w; snprintf(k, sizeof k, "Mood %s", petname); widen(k, key, 80);
     return !RegGetValueW(HKEY_CURRENT_USER, KEY, key, RRF_RT_REG_SZ, 0, w, &z) && WideCharToMultiByte(CP_UTF8, 0, w, -1, text, n, 0, 0);
 }
+static float machine_busy(void) {
+    static ULONGLONG was[2]; FILETIME i, k, u; if (!GetSystemTimes(&i, &k, &u)) return -1;
+#define T64(f) ((ULONGLONG)(f).dwHighDateTime << 32 | (f).dwLowDateTime)
+    ULONGLONG all = T64(k) + T64(u), idle = T64(i); double da = (double)(all - was[0]), di = (double)(idle - was[1]); int first = !was[0]; was[0] = all; was[1] = idle;  // kernel time includes idle time
+    return first || da <= 0 ? -1 : clampf(1 - di / da, 0, 1);
+}
+static int machine_low(void) { SYSTEM_POWER_STATUS s; return GetSystemPowerStatus(&s) && s.ACLineStatus == 0 && s.BatteryLifePercent <= 20; }  // 255: no battery
 static void platform_args(int *argc, char **argv) {
     BOOL (WINAPI *aware)(HANDLE) = (void *)GetProcAddress(GetModuleHandleW(L"user32"), "SetProcessDpiAwarenessContext");
     if (!aware || !aware((HANDLE)-4)) SetProcessDPIAware();  // -4: per monitor, version 2

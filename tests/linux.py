@@ -49,7 +49,7 @@ class Live:
         n = len(s.states()); do(); s.check(s.until(lambda: any(v in want for v in s.states()[n:]), t), f"{what} (then: {' '.join(s.states()[n:]) or 'nothing'})")
     def menu(s, item):  # opens the menu on the body and picks an entry, counted from 0
         m = s.rightclick()
-        if m: s.mouse("mousemove", m[0] + 40, m[1] + int(m[3] * (item + .5) / 5), "sleep", .1, "click", 1)
+        if m: s.mouse("mousemove", m[0] + 40, m[1] + int(m[3] * (item + .5) / 6), "sleep", .1, "click", 1)
         return m
     def rightclick(s):  # it may walk away while being aimed at
         for _ in range(6):
@@ -85,7 +85,7 @@ class Live:
         s.check(s.until(lambda: abs(s.box()[0] + w / 2 - far) < abs(was + w / 2 - far) - 150, 9), "follows the cursor")
         q = s.start("--do", "walk"); s.until(lambda: p.poll() is not None, 5); s.check(p.poll() == 3 and q.poll() is None, f"a new copy replaces it (exit {p.poll()})")
         s.until(s.head, 5); a = s.box()[0]; time.sleep(2); b = s.box()[0]; s.check(abs(b - a) > 20, f"walks ({a} -> {b})")
-        q = s.start("--do", "sit"); s.until(s.head, 5); time.sleep(1); s.menu(4); s.until(lambda: q.poll() is not None, 5); s.check(q.poll() == 0, f"menu: quit (exit {q.poll()})")
+        q = s.start("--do", "sit"); s.until(s.head, 5); time.sleep(1); s.menu(5); s.until(lambda: q.poll() is not None, 5); s.check(q.poll() == 0, f"menu: quit (exit {q.poll()})")
     def close(s):
         for p in [*s.kids, s.x]:
             if p.poll() is None: p.terminate()
@@ -131,6 +131,12 @@ def company(job):  # windows to stand on, and two pets at once
         w = s.box()[2]; s.sh("xprop", "-root", "-f", "RESOURCE_MANAGER", "8s", "-set", "RESOURCE_MANAGER", "Xft.dpi:\t192\n"); q = s.start(); s.until(s.head, 5); time.sleep(.5)
         s.check(abs(s.box()[2] - 2 * w) < 4, f"twice as large on a 200% desktop ({w} -> {s.box()[2]})"); s.sh("xprop", "-root", "-remove", "RESOURCE_MANAGER"); q.kill()
         s.check(os.path.exists(f"{s.tmp}/snoutling-mood-{s.pet}"), "its mood is remembered")
+        s.sh("xdotool", "mousemove", "1500", "300"); s.env["SNOUTLING_PRETEND"] = "break"; s.start("--do", "sit"); s.until(s.head, 5); time.sleep(1); s.menu(4); n = len(s.said())
+        wiggle = lambda: (s.mouse("mousemove", 200, 300, "sleep", .1, "mousemove", 220, 320), "does take a break" in s.said()[n:])[1]
+        s.check(s.until(wiggle, 12), "suggests a break after a while of work"); s.check(s.until(lambda: re.search("state (bow|gag)", " ".join(s.said()[s.said().index("does take a break"):])) and s.box()[0] < 500, 15), f"it comes to the pointer and stretches ({s.box()[0]})")
+        s.check(open(f"{s.tmp}/snoutling-mood-{s.pet}").read().split()[3] == "1", "the choice is remembered"); s.menu(4); s.until(lambda: open(f"{s.tmp}/snoutling-mood-{s.pet}").read().split()[3] == "0", 3); n = len(s.said()); s.until(wiggle, 8); s.check(not wiggle(), "switched off, it does not")
+        s.env["SNOUTLING_PRETEND"] = "busy"; s.start(); s.check(s.until(lambda: "does pant" in s.said(), 5), "pants when the processor is busy")
+        s.env["SNOUTLING_PRETEND"] = "low"; s.start("--do", "sit"); s.check(s.until(lambda: "does battery low" in s.said(), 6), "notices an empty battery"); del s.env["SNOUTLING_PRETEND"]
     except Exception as e: s.check(False, f"stopped by {e!r}")
     finally: s.close()
     print("\n".join(s.lines), flush=True); return s.fails
