@@ -48,7 +48,7 @@ class Shell:
     def ext(s): return "global.pet.stateObj"
     def running(s): return s.js("[...global.pet.stateObj._running.keys()].sort()")
     def pid(s, pet): return int(s.js(f"global.pet.stateObj._running.get('{pet}').get_identifier()"))
-    def ui(s): return s.js("(e => [e._toggle.checked, e._toggle.subtitle, e._indicator.icon.opacity, [...e._items].filter(([p, i]) => i._ornament === 'CHECK' || i._ornament === 1 || i._ornament === 2).map(([p]) => p)])(global.pet.stateObj)")
+    def ui(s): return s.js("(e => [e._toggle.checked, e._toggle.subtitle, e._indicator.icon.opacity, [...e._items].filter(([p, i]) => i._ornament === 'CHECK' || i._ornament === 1 || i._ornament === 2).map(([p]) => p).sort()])(global.pet.stateObj)")
     def tick(s, pet): s.js(f"global.pet.stateObj._items.get('{pet}').activate(null), 1")
     def toggle(s): s.js("global.pet.stateObj._toggle.emit('clicked', 1), 1")
     def saved(s): return open(CONF + "rottie-pet").read().split() if os.path.exists(CONF + "rottie-pet") else None
@@ -61,7 +61,10 @@ class Shell:
         s.check(s.until(lambda: s.running() == [dog]), "starts the default pet at login"); s.check(s.ui()[:3] == [True, "Rottweiler", 255], f"switch and paw are on: {s.ui()}")
         s.check(open("/tmp/started").read().split("\n")[0] == f"--join --feed --pet {dog}", "launch command")
         s.js("Main.panel.statusArea.quickSettings.menu.open(), global.pet.stateObj._toggle.menu.open(), 1"); time.sleep(.6)
-        s.tick(cat); s.tick(fox); time.sleep(.3)
+        rows = lambda: s.js("[...global.pet.stateObj._categories.values()].map(([r, p]) => [r.label.text, r.menu.isOpen, p.length])"); s.check([r[0] for r in rows()] == ["Pets (1)", "Wild Animals", "Heroes and Fantasy", "Custom Avatars"], f"categories: {rows()}"); s.shot("categories")
+        s.js("global.pet.stateObj._categories.get('Heroes and Fantasy')[0].activate(null), 1"); time.sleep(.5); s.shot("category"); s.check([r[1] for r in rows()] == [False, False, True, False] and s.js("global.pet.stateObj._items.get('vesper').mapped && !global.pet.stateObj._items.get('rottweiler').mapped"), "a category opens to show its pets")
+        s.js("global.pet.stateObj._categories.get('Pets')[0].activate(null), 1"); time.sleep(.5); s.check([r[1] for r in rows()] == [True, False, False, False], "opening another one closes it")
+        s.tick(cat); s.tick(fox); time.sleep(.3); s.check([r[0] for r in rows()][:2] == ["Pets (2)", "Wild Animals (1)"], f"categories count who is out: {rows()}")
         s.check(s.running() == [fox, cat, dog] and s.saved() == [dog, cat, fox], f"ticking adds pets: {s.running()} saved {s.saved()}")
         s.check(s.ui() == [True, "3 pets", 255, [fox, cat, dog]], f"check marks and subtitle: {s.ui()}"); s.check(s.js("global.pet.stateObj._toggle.menu.isOpen"), "menu stays open while ticking"); s.shot("menu")
         s.js("Main.panel.statusArea.quickSettings.menu.close(), 1")

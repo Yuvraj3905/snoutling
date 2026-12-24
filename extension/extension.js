@@ -5,7 +5,7 @@ import Meta from 'gi://Meta';
 import Mtk from 'gi://Mtk';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import {Ornament, PopupMenuItem} from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import {Ornament, PopupMenuItem, PopupSubMenuMenuItem} from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {QuickMenuToggle, SystemIndicator} from 'resource:///org/gnome/shell/ui/quickSettings.js';
 
 const TITLE = 'Desktop Pet';
@@ -57,7 +57,7 @@ export default class RottieExtension extends Extension {
         this._timer = null;
         this._toggle.destroy();
         this._indicator.destroy();
-        this._toggle = this._indicator = this._running = this._items = null;
+        this._toggle = this._indicator = this._running = this._items = this._categories = null;
     }
 
     _installed() {
@@ -74,6 +74,27 @@ export default class RottieExtension extends Extension {
                 logError(e);
         }
         return pets.sort();
+    }
+
+    // The installed pets in groups, [title, pets], as listed in pets/categories.txt; unlisted ones come last.
+    _groups() {
+        const left = new Set(this._installed()), groups = [];
+        try {
+            const text = new TextDecoder().decode(GLib.file_get_contents(`${this.path}/pets/categories.txt`)[1]);
+            for (const line of text.split('\n')) {
+                const colon = line.indexOf(':');
+                const pets = line.slice(colon + 1).trim().split(/\s+/).filter(p => left.delete(p));
+                if (colon > 0 && pets.length)
+                    groups.push([line.slice(0, colon).trim(), pets]);
+                else
+                    pets.forEach(p => left.add(p));
+            }
+        } catch {
+            // no groups: one plain list
+        }
+        if (left.size)
+            groups.push([groups.length ? 'More' : '', [...left].sort()]);
+        return groups;
     }
 
     // The saved pets that are installed, else the default; empty when no pet files exist.
@@ -96,12 +117,23 @@ export default class RottieExtension extends Extension {
     _fillMenu() {
         this._toggle.menu.removeAll();
         this._items = new Map();
-        for (const pet of this._installed()) {
-            const item = new PopupMenuItem(label(pet));
-            // Replacing activate() instead of listening to it keeps the menu open, to tick several.
-            item.activate = () => this._tick(pet);
-            this._items.set(pet, item);
-            this._toggle.menu.addMenuItem(item);
+        this._categories = new Map(); // title -> [its row, its pets]
+        for (const [title, pets] of this._groups()) {
+            // A category opens to show its pets; without categories they are listed directly.
+            let menu = this._toggle.menu;
+            if (title) {
+                const row = new PopupSubMenuMenuItem(title);
+                menu.addMenuItem(row);
+                this._categories.set(title, [row, pets]);
+                menu = row.menu;
+            }
+            for (const pet of pets) {
+                const item = new PopupMenuItem(label(pet));
+                // Replacing activate() instead of listening to it keeps the menu open, to tick several.
+                item.activate = () => this._tick(pet);
+                this._items.set(pet, item);
+                menu.addMenuItem(item);
+            }
         }
         this._toggle.menuEnabled = this._items.size > 0;
         this._show();
@@ -116,6 +148,11 @@ export default class RottieExtension extends Extension {
         this._toggle.subtitle = pets.length > 1 ? `${pets.length} pets` : pets.map(label)[0] ?? null;
         for (const [pet, item] of this._items)
             item.setOrnament(this._running.has(pet) ? Ornament.CHECK : Ornament.NONE);
+        // A closed category still tells who is out: 'Pets (2)'
+        for (const [title, [row, members]] of this._categories) {
+            const out = members.filter(p => this._running.has(p)).length;
+            row.label.text = out ? `${title} (${out})` : title;
+        }
     }
 
     _tick(pet) {

@@ -10,6 +10,7 @@ UV = uv run --with numpy --with scipy --with pillow --with meshoptimizer --with 
 pets: assets
 	$(UV) bake.py
 	$(UV) yuvraj.py
+	$(UV) vesper.py
 
 assets:
 	mkdir -p assets
@@ -19,12 +20,12 @@ assets:
 
 JOBS = $(shell nproc)
 check: all
-	ls pets | sed 's/.pet$$//' | xargs -P $(JOBS) -n 1 ./rottie --selftest --pet
+	ls pets | sed -n 's/\.pet$$//p' | xargs -P $(JOBS) -n 1 ./rottie --selftest --pet
 
 # the same self-test, stopping at any memory error or undefined behavior
 check-memory:
 	$(CC) $(CFLAGS) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -o rottie-asan rottie.c $(LDLIBS)
-	ls pets | sed 's/.pet$$//' | xargs -P $(JOBS) -n 1 ./rottie-asan --selftest --pet
+	ls pets | sed -n 's/\.pet$$//p' | xargs -P $(JOBS) -n 1 ./rottie-asan --selftest --pet
 
 # real pointer, private screen, every pet; needs xdotool, x11-utils, and Xvfb or Xephyr
 check-live: all
@@ -42,7 +43,7 @@ EXT = $(HOME)/.local/share/gnome-shell/extensions/rottie@desktop-pet
 
 install: all
 	install -Dm755 -t $(EXT) rottie
-	install -Dm644 -t $(EXT)/pets pets/*.pet
+	install -Dm644 -t $(EXT)/pets pets/*.pet pets/categories.txt
 	install -Dm644 -t $(EXT) extension/metadata.json extension/extension.js extension/paw-symbolic.svg
 
 # Downloads for other people, in dist/. Built inside Ubuntu 22.04 so they also run on older systems.
