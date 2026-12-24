@@ -8,14 +8,14 @@ owner="--owner=0 --group=0 --numeric-owner"
 t=$tmp/snoutling; mkdir -p "$t/extension" "$t/pets"
 install -m755 rottie packaging/install.sh "$t"
 install -m644 LICENSE packaging/snoutling.svg packaging/snoutling.desktop "$t"
-install -m644 pets/*.pet "$t/pets"
+install -m644 pets/*.pet pets/categories.txt "$t/pets"
 install -m644 extension/* "$t/extension"
 tar -C "$tmp" $owner -czf dist/snoutling-linux-x64.tar.gz snoutling
 
 # Debian and Ubuntu
 d=$tmp/deb; ext=$d/usr/share/gnome-shell/extensions/rottie@desktop-pet
 install -Dm755 -t "$d/usr/lib/snoutling" rottie
-install -Dm644 -t "$d/usr/lib/snoutling/pets" pets/*.pet
+install -Dm644 -t "$d/usr/lib/snoutling/pets" pets/*.pet pets/categories.txt
 install -Dm644 -t "$ext" extension/*
 install -Dm644 -t "$d/usr/share/applications" packaging/snoutling.desktop
 install -Dm644 -t "$d/usr/share/icons/hicolor/scalable/apps" packaging/snoutling.svg
@@ -24,7 +24,7 @@ ln -s ../lib/snoutling/rottie "$d/usr/bin/snoutling"
 ln -s ../../../../lib/snoutling/rottie ../../../../lib/snoutling/pets "$ext/"
 {
     printf 'Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: Snoutling\nSource: https://github.com/Yuvraj3905/snoutling\n\n'
-    printf 'Files: *\nCopyright: 2026 Yuvraj Singh\nLicense: Expat\n\nFiles: usr/lib/snoutling/pets/*\nCopyright: none; models from mint.gg and grab3d.com, sources listed in the README\nLicense: CC0-1.0\n\nFiles: usr/lib/snoutling/pets/grumbo.pet usr/lib/snoutling/pets/yuvraj.pet\nCopyright: 2026 Yuvraj Singh\nLicense: Expat\n\nLicense: Expat\n'
+    printf 'Files: *\nCopyright: 2026 Yuvraj Singh\nLicense: Expat\n\nFiles: usr/lib/snoutling/pets/*\nCopyright: none; models from mint.gg and grab3d.com, sources listed in the README\nLicense: CC0-1.0\n\nFiles: usr/lib/snoutling/pets/grumbo.pet usr/lib/snoutling/pets/yuvraj.pet usr/lib/snoutling/pets/vesper.pet\nCopyright: 2026 Yuvraj Singh\nLicense: Expat\n\nLicense: Expat\n'
     sed -n '/^Permission/,$p' LICENSE | sed 's/^$/./; s/^/ /'
     printf '\nLicense: CC0-1.0\n On Debian systems the full text is in /usr/share/common-licenses/CC0-1.0.\n'
 } > "$d/usr/share/doc/snoutling/copyright"

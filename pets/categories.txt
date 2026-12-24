@@ -1,0 +1,4 @@
+Pets: rottweiler golden-retriever dachshund maine-coon
+Wild Animals: arctic-wolf snow-leopard jaguar river-otter
+Heroes and Fantasy: vesper grumbo
+Custom Avatars: yuvraj

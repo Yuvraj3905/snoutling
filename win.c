@@ -144,16 +144,38 @@ static void pet_menu(void) {
     for (int i = 0; i < NMENU; i++) widen(menu_item(i), w, 64), AppendMenuW(m, MF_STRING, i + 1, w);
     if (menu_pick(popup(m) - 1)) hide_me();
 }
+// Groups for the menu, from pets/categories.txt: one "Title: pet pet ..." per line. group[i] is the title of pet i, or -1.
+static int read_groups(char pets[][64], int n, char title[][64], int *group) {
+    char path[4100], dir[4000]; const unsigned char *t; size_t size; int k = 0; for (int i = 0; i < n; i++) group[i] = -1;
+    program_dir(dir, sizeof dir); snprintf(path, sizeof path, "%s/pets/categories.txt", dir); if (read_file(path, &t, &size)) return 0;
+    for (size_t a = 0, b; a < size && k < 16; a = b + 1) {
+        for (b = a; b < size && t[b] != '\n'; b++) ;
+        size_t c = a; while (c < b && t[c] != ':') c++;
+        if (c == b || c == a || c - a > 63) continue;
+        int used = 0; memcpy(title[k], t + a, c - a); title[k][c - a] = 0;
+        for (size_t p = c + 1, e; p < b; p = e + 1) {
+            for (e = p; e < b && t[e] != ' ' && t[e] != '\r' && t[e] != '\t'; e++) ;
+            for (int i = 0; i < n; i++) if (group[i] < 0 && e > p && strlen(pets[i]) == e - p && !memcmp(pets[i], t + p, e - p)) group[i] = k, used = 1;
+        }
+        k += used;
+    }
+    free_file(t, size); return k;
+}
 static void tray_menu(void) {
     HMENU m = CreatePopupMenu(); char pets[32][64]; int n = list_pets(pets, 32); wchar_t w[64];
     AppendMenuW(m, MF_STRING | (off ? 0 : MF_CHECKED), 1, L"Show my pets"); AppendMenuW(m, MF_SEPARATOR, 0, 0);
-    for (int i = 0; i < n; i++) {  // 'maine-coon' -> 'Maine Coon'
+    char title[17][64]; int group[32], k = read_groups(pets, n, title, group); snprintf(title[k], 64, "More");
+    for (int i = 0; i < n; i++) if (group[i] < 0) group[i] = k;
+    for (int g = 0; g <= k; g++) for (int i = 0, first = 1; i < n; i++) {  // 'maine-coon' -> 'Maine Coon'
+        if (group[i] != g) continue;
+        if (first && k) { if (g) AppendMenuW(m, MF_SEPARATOR, 0, 0); widen(title[g], w, 64); AppendMenuW(m, MF_STRING | MF_GRAYED, 0, w); }
+        first = 0;
         char t[64]; memcpy(t, pets[i], sizeof t);
         for (char *c = t; *c; c++) { if (*c == '-') *c = ' '; if ((c == t || c[-1] == ' ') && *c >= 'a' && *c <= 'z') *c -= 32; }
         widen(t, w, 64); AppendMenuW(m, MF_STRING | (is_on(pets[i]) ? MF_CHECKED : 0), 100 + i, w);
     }
     AppendMenuW(m, MF_SEPARATOR, 0, 0); AppendMenuW(m, MF_STRING | (at_login() ? MF_CHECKED : 0), 2, L"Start with Windows"); AppendMenuW(m, MF_STRING, 3, L"Quit");
-    int k = popup(m);
+    k = popup(m);
     if (k == 1) set_off(!off);
     if (k == 2) set_at_login(!at_login());
     if (k == 3) { save_pets(0, 0); tell_others(MSG_LEAVE, 0); quitting = 1; }
