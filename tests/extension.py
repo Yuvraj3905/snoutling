@@ -96,7 +96,7 @@ class Shell:
     def said(s, what): return open("/tmp/shell.log").read().count(what + "\n")
     def body(s): x, y, w, h = s.box(); return x + w / 2, y + h * .62
     def x(s, *a): return sp.run(a, env=s.xenv, capture_output=True, text=True).stdout
-    def popup(s): return re.search(r"0x\w+.* 184x188\+-?\d+\+-?\d+\s+\+(-?\d+)\+(-?\d+)", s.x("xwininfo", "-root", "-children"))
+    def popup(s): return re.search(r"0x\w+.* 184x218\+-?\d+\+-?\d+\s+\+(-?\d+)\+(-?\d+)", s.x("xwininfo", "-root", "-children"))
     def rightclick(s):  # it may walk away while being aimed at
         for _ in range(5):
             s.js("Main.overview.visible && Main.overview.hide(), 1"); s.still(); s.mouse(s.body(), "3+", "3-"); m = s.until(s.popup, 1)
@@ -148,7 +148,18 @@ class Shell:
         s.check(s.until(lambda: s.said("does perch") > n, 5), f"lands on a Wayland window (window top {y}, floor of the pet {feet()})"); time.sleep(.8); s.shot("perch");
         a, f = s.box()[0], feet(); x2, y2 = s.place(x + 90, y - 60)[:2]; b, g = s.box()[0], feet(); s.check(abs((b - a) - (x2 - x)) < 60 and abs((g - f) - (y2 - y)) < 6, f"rides along when the window moves by {x2 - x},{y2 - y}: pet moved {b - a},{g - f}"); s.shot("ride")
         n = s.said("does fall"); win.kill(); s.check(s.until(lambda: s.said("does fall") > n, 5) and s.until(lambda: s.box()[1] >= 511, 5), f"falls when the window closes ({s.box()})"); time.sleep(1)
-        s.pick(5); s.check(s.until(lambda: not s.running() and s.off(), 4), "menu: quit switches the pet off"); s.check(s.until(lambda: s.js("global.pet.stateObj._timer") is None, 2), "nothing keeps polling while no pet is out")
+        rem = CONF + "snoutling-reminders"; there = lambda t: s.js(f"(w => w ? [w.x, w.y, w.width, w.height, w.meta_window.has_focus()] : null)(global.get_window_actors().find(a => a.meta_window.title === '{t}'))")
+        s.still(); s.pick(5); s.check(s.until(lambda: (there("Snoutling reminders") or [0])[-1], 8), f"the reminders window opens and has the keyboard ({there('Snoutling reminders')})"); s.shot("reminders")
+        s.js("global.kb = (imports.gi.Clutter.get_default_backend?.() ?? global.stage.get_context().get_backend()).get_default_seat().create_virtual_device(imports.gi.Clutter.InputDeviceType.KEYBOARD_DEVICE), 1"); key = lambda v: (s.js(f"[1, 0].forEach(d => global.kb.notify_keyval(global.get_current_time() * 1000, {v}, d)), 1"), time.sleep(.03))
+        for c in "Warm up": key(ord(c))  # the first key of a new virtual keyboard may get lost
+        time.sleep(.5); s.shot("reminders-warm"); [key(0xff08) for _ in range(9)]
+        for c in "Tea in 20 min": key(ord(c))
+        time.sleep(.5); s.shot("reminders-typed"); key(0xff0d); s.check(s.until(lambda: os.path.exists(rem) and open(rem).read().strip().endswith(" 0 Tea"), 4), f"typing adds a reminder ({open(rem).read().strip() if os.path.exists(rem) else 'no file'})")
+        key(0xff1b); s.check(s.until(lambda: not there("Snoutling reminders"), 4), "Escape closes the window"); t = int(time.time()); open(rem, "w").write(f"7 {t - 5} {t - 5} 0 Stretch your legs\n")
+        b = s.until(lambda: (lambda v: v and v[0] > -20 and v)(there("Snoutling reminder")), 16); time.sleep(.7); s.shot("reminder"); b = there("Snoutling reminder"); s.check(b and b[0] >= 0 and b[1] >= 0, f"a reminder shows its bubble ({b})")
+        if b: s.mouse((b[0] + b[2] / 4, b[1] + b[3] - 14), "1+", "1-")
+        s.check(s.until(lambda: not there("Snoutling reminder") and not open(rem).read().strip(), 4), "Done closes it and clears the reminder"); time.sleep(1.5); s.still()
+        s.pick(6); s.check(s.until(lambda: not s.running() and s.off(), 4), "menu: quit switches the pet off"); s.check(s.until(lambda: s.js("global.pet.stateObj._timer") is None, 2), "nothing keeps polling while no pet is out")
         n = s.said("mates 1"); s.toggle(); s.tick("maine-coon"); s.check(s.until(lambda: s.said("mates 1") >= n + 2, 15) and len(s.running()) == 2, f"two real pets see each other ({s.running()})"); time.sleep(2); s.shot("two")
         print("INFO ", s.version, "shell time per update:", s.js("(() => { const t = imports.gi.GLib.get_monotonic_time(); for (let i = 0; i < 500; i++) global.pet.stateObj._feed(); return (imports.gi.GLib.get_monotonic_time() - t) / 500; })()"), "microseconds, with", s.js("global.get_window_actors().length"), "windows")
         os.kill(s.pid("maine-coon"), 9); s.check(s.until(lambda: s.running() == ["rottweiler"], 4), "survives a pet that dies"); time.sleep(.5)

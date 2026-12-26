@@ -514,6 +514,8 @@ static void draw(const Frame *f, float dt) {
     if (nfx) draw_fx(D, o, f->slide, dt);
 }
 
+#include "remind.c"
+
 // ---------------------------------------------------------------- behaviour
 static struct {
     int st, dir, step, landed, follow, stay, gag;
@@ -529,6 +531,7 @@ static struct {
 static float refresh = 60;
 static int curx, cury;
 
+static Rem tell; static int telling;  // a reminder to bring, and whether its bubble is open
 static int chatty;  // SNOUTLING_LOG is set: tell the tests what happens
 static void go(int st, float dur) { if (chatty) fprintf(stderr, "state %s\n", names[st]); d.st = st; d.t = 0; d.dur = dur; d.landed = 0; }
 static void go_to(float x, int st) { d.tx = x; d.dir = x > d.x ? 1 : -1; go(st, 30); }
@@ -668,7 +671,7 @@ static void answer(void) {  // another pet wants to play with this one
     const Mate *m = 0; for (int i = 0; i < nmates; i++) if (mates[i].to == self && mates[i].want && level(&mates[i])) m = &mates[i];
     if (!m) { d.answered = 0; return; }
     if (d.want) { if (self > m->id) return; d.want = 0; d.to = 0; }  // both asked at once
-    if (d.st == HELD || d.st == SLEEP || d.follow || d.stay || d.sulk > 0) return;
+    if (d.st == HELD || d.st == SLEEP || d.follow || d.stay || d.sulk > 0 || tell.id) return;
     d.social = fmaxf(d.social, 12); d.leap = 0; float gap = fabsf(m->x - d.x);
     if (m->want == CHASE) {
         if (m->st == RUN && gap > 1.8f * S && d.st != RUN) { say("run after"); beside(m, 1.5f, RUN); }
@@ -687,9 +690,11 @@ static void think(void) {  // choose what to do next
     if (d.hello || left_behind()) {
         if (d.hello < 9 && up && (curx < lo || curx > hi)) { hop_down(); return; }
         if (fabsf(curx - d.x) > 1.6f * S && (!d.hello || d.hello++ < 3)) { go_to(clampf(curx, lo, hi), d.hello || fabsf(curx - d.x) > 5 * S ? RUN : WALK); return; }
+        if (d.nudge && tell.id) { d.nudge = d.hello = 0; d.wagamp = 1; d.attention = 8; telling = 1; act(ngag ? IDLE : SIT); return; }
         if (d.nudge) { d.nudge = d.hello = 0; d.wagamp = 1; d.attention = 8; int b = ngag ? TAIL4 : HEAD; emit(&(Cue){0, CUP, b, J[b]}); if (ngag) gag(G_WAKE); else act(BOW); return; }
         if (d.hello) { d.hello = 0; d.wagamp = 1; d.attention = 8; act(K->tricks[JUMP] > 0 ? JUMP : (int)K->dbl); return; }
     }
+    if (telling) { act(ngag ? IDLE : SIT); return; }  // waits for an answer
     if (d.want && play()) return;
     if (d.sulk > 0) { go(LIE, d.sulk + 1); return; }
     if (d.st == SLEEP) { act(BOW); return; }  // stretch after a nap
@@ -968,7 +973,7 @@ static void pointer_up(int x, int y) {
         else ui.tap = now(), ui.head = hypotf(x - wx - h.x, y - wy - h.y) < K->headr * S;
     }
 }
-enum { NMENU = 6 };
+enum { NMENU = 7 };
 static double moved, since;  // when the pointer last moved, when this stretch of work began
 #ifdef _WIN32
 #define LEAVE "Hide"  // the tray icon stays, to bring it back
@@ -976,10 +981,10 @@ static double moved, since;  // when the pointer last moved, when this stretch o
 #define LEAVE "Quit"
 #endif
 static const char *menu_item(int i) {
-    const char *it[NMENU] = {d.follow ? "Stop following" : "Follow my cursor", d.stay ? "Wander again" : "Stay here", d.st == SLEEP ? "Wake up" : "Go to sleep", ngag ? "Put on a show" : (int)K->dbl == CUTE ? "Do something cute" : "Belly rub", breaks ? "No break reminders" : "Remind me of breaks", LEAVE};
+    const char *it[NMENU] = {d.follow ? "Stop following" : "Follow my cursor", d.stay ? "Wander again" : "Stay here", d.st == SLEEP ? "Wake up" : "Go to sleep", ngag ? "Put on a show" : (int)K->dbl == CUTE ? "Do something cute" : "Belly rub", breaks ? "No break reminders" : "Remind me of breaks", "Reminders...", LEAVE};
     return it[i];
 }
-static void save_mood(void);
+static void save_mood(void); static void open_reminders(void);  // starts this program again with --remind
 static int menu_pick(int m) {  // returns 1 for the last item
     ui.last = now();
     if (m == 0) d.follow = !d.follow, d.stay = 0, d.attention = 3, go(IDLE, .1f);
@@ -987,6 +992,7 @@ static int menu_pick(int m) {  // returns 1 for the last item
     if (m == 2) { if (d.st != SLEEP) go(SLEEP, 600); else if (ngag) gag(G_WAKE); else go(BOW, 2.2f); }
     if (m == 3) show_off();
     if (m == 4) breaks = !breaks, since = now(), save_mood();
+    if (m == 5) open_reminders();
     return m == NMENU - 1;
 }
 static void areas_changed(void) { float lo, hi; read_areas(); bounds(&lo, &hi); if (d.st != HELD) d.x = clampf(d.x, lo, hi); d.tx = clampf(d.tx, lo, hi); }
@@ -1009,6 +1015,26 @@ static void feel(float busy, int low) {  // every two seconds: how the computer 
 static void read_ledges(void); static void share(Mate m); static void read_mates(void);
 static float machine_busy(void); static int machine_low(void);  // share of processor time in use since the last call, or -1; running on a battery that is nearly empty
 static void remember(const char *text); static int recall(char *text, int n);
+// The bubble with a reminder: 0 closes it. Its buttons call answered().
+static void bubble(const char *text, int x, int y);
+static double tell_at; static float patience = 100;  // seconds
+static void tell_end(int how) {  // DONE, LATER, NOW: hands it to whoever is next, 0: nobody answered, it is back in a while by itself
+    if (!tell.id) return;
+    if (how) reminders(how, tell.id, 0);
+    tell.id = 0; telling = 0; bubble(0, 0, 0); d.nudge = 0;
+}
+static void answered(int done) {
+    say(done ? "reminder done" : "reminder later"); tell_end(done ? DONE : LATER);
+    if (done && d.st != HELD) { d.wagamp = 1; if (ngag) gag(pick_gag(1, -1)); else act(K->tricks[JUMP] > 0 ? JUMP : (int)K->dbl); }
+}
+static void bring_reminders(double t) {
+    static double at;
+    if (!tell.id && t > at) { at = t + 3; if (d.st != HELD && reminders(CLAIM, 0, &tell)) { tell_at = t; d.hello = d.nudge = 1; d.want = 0; d.leap = 0; go(IDLE, .3f); say("has a reminder"); } else tell.id = 0; }
+    if (!tell.id) return;
+    if (!telling && t - tell_at > 10) telling = 1, d.nudge = d.hello = 0;  // could not get to the pointer: tells it from where it is
+    if (telling) { int x, y; window_pos(&x, &y); V3 h = head_at(); bubble(tell.text, x + (int)h.x, y + (int)(h.y - .42f * S)); }
+    if (t - tell_at > patience) say("gives up for now"), tell_end(0);
+}
 static void load_mood(void) {
     char t[80]; float fond, energy; long long then; d.fond = .3f; d.energy = .8f; d.social = 8;
     if (recall(t, sizeof t) && sscanf(t, "%f %f %lld %d", &fond, &energy, &then, &breaks) >= 3 && isfinite(fond) && isfinite(energy)) {
@@ -1038,7 +1064,7 @@ static void tick(void) {  // advance to now and draw
     if (ui.tap && t - ui.tap > .35) ui.tap = 0, tapped(ui.head);  // wait briefly in case it becomes a double tap
     if (d.st == HELD) carry(curx + ui.offx, cury + ui.offy, dt);
     look_around(t);
-    Frame f = update(dt); draw(&f, dt);
+    Frame f = update(dt); draw(&f, dt); bring_reminders(t);
     if (chatty && ui.frame % 15 == 0) { int x, y; window_pos(&x, &y); V3 h = head_at(); fprintf(stderr, "head %d %d\n", x + (int)h.x, y + (int)h.y); }
 }
 // 1: every refresh while anything big moves, 2: every other when settled, 3: a slow tick when asleep
@@ -1130,6 +1156,8 @@ static void soak(const char *name) {
             if (e == 12) bothered(1.5f), go(HELD, 1e9f), d.vx = d.vy = 0;
             if (e == 15) for (int k = 0; k < 8; k++) tapped(0);
             if (e == 14) d.hello = 1, d.nudge = rand() & 1, go(IDLE, .3f);
+            if (e == 24) tell.id = 1, d.hello = d.nudge = 1, go(IDLE, .3f);
+            if (e >= 25 && e < 45) tell.id = telling = 0;
             if (e >= 16 && e < 20) for (int k = 0; k < 40; k++) feel(e & 1, e > 17);
             if (e == 13) {  // a screen comes or goes
                 moved = 1; nareas = 3 - nareas;
@@ -1150,7 +1178,7 @@ static void soak(const char *name) {
     }
     static const char *const all[] = {"perch", "leap", "hop down", "fall", "nap together", "greet", "chase", "run after", "come to you", "sulk", "pant", "battery low", "charged"};
     for (unsigned i = 0; i < sizeof all / sizeof *all; i++) if (!strstr(heard, all[i])) { fprintf(stderr, "%s never does: %s\n", name, all[i]); exit(1); }
-    memset(&pet, 0, sizeof pet); nledges = 0; nmates = 0; d.perch = 0; d.want = 0; d.sulk = 0; d.hello = d.nudge = 0; d.leap = 0; hour = 12; heat = 0; hot = weak = nfx = 0;
+    memset(&pet, 0, sizeof pet); nledges = 0; nmates = 0; d.perch = 0; d.want = 0; d.sulk = 0; d.hello = d.nudge = 0; d.leap = 0; hour = 12; heat = 0; hot = weak = nfx = telling = 0; tell.id = 0;
     d.follow = 1; d.stay = 0; nareas = 2;  // it must come when following, from anywhere to anywhere
     for (int k = 0; k < 20; k++) {
         curx = k & 1 ? frand(200, 900) : frand(2400, 3100); go(IDLE, 5); int i = 0;
@@ -1196,6 +1224,7 @@ static void selftest(const char *only) {
     }
     assert(!parse_pet(same, z));
     free(b);  // 'same' is the loaded pet now
+    test_reminders();
     int due = 0, back = 0; moved = 0;  // four hours: work with short pauses, an hour away, work again
     for (int s = 1; s <= 4 * 3600; s++) { int r = watch(s, s < 7200 ? s % 200 < 100 : s > 10800); due += r == DUE; back += r == BACK; assert(r != DUE || s < 7260 || s > 10800 + worked); }
     assert(due == 3 && back == 1); moved = 0;
@@ -1206,7 +1235,7 @@ static void selftest(const char *only) {
 }
 
 int main(int argc, char **argv) {
-    int size = 230, test = 0, named = 0, drop_in = 0; const char *shot = 0, *doing = 0; float at = 2; snprintf(petname, sizeof petname, "rottweiler");
+    int size = 230, test = 0, remind = 0, named = 0, drop_in = 0; const char *shot = 0, *doing = 0; float at = 2; snprintf(petname, sizeof petname, "rottweiler");
     platform_args(&argc, argv);
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--size") && i + 1 < argc) size = clampf(atoi(argv[++i]), 80, 800);
@@ -1218,7 +1247,14 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--feed")) feed = 1;  // the GNOME extension tells what Wayland hides, see x11.c
         else if (!strcmp(argv[i], "--drop")) drop_in = 1;  // starts by falling from the top of the screen
         else if (!strcmp(argv[i], "--selftest")) test = 1;
-        else { printf("usage: rottie [--pet NAME] [--size PIXELS] [--do ACTIVITY] [--join] [--feed] [--drop] [--selftest] [--shot FILE.ppm --at SECONDS]\n"); return strcmp(argv[i], "--help") != 0; }
+        else if (!strcmp(argv[i], "--remind")) { remind = 1; break; }  // the rest is the reminder; without one a window opens
+        else { printf("usage: rottie [--pet NAME] [--size PIXELS] [--do ACTIVITY] [--join] [--feed] [--drop] [--selftest] [--remind [TEXT]] [--shot FILE.ppm --at SECONDS]\n"); return strcmp(argv[i], "--help") != 0; }
+    }
+    if (remind) {
+        char line[400], when[100]; Rem r; if (!platform_text(argc, argv, line, sizeof line)) return remind_window();
+        const char *bad = parse_reminder(line, time(0), &r); if (!bad && !reminders(ADD, 0, &r)) bad = "the list of reminders is full or cannot be written";
+        if (bad) { complain(bad); return 2; }
+        describe(&r, time(0), when, sizeof when); printf("%s: %s\n", when, r.text); return 0;
     }
     if (test) { selftest(named ? petname : 0); return 0; }  // every pet, or the one named
     chatty = getenv("SNOUTLING_LOG") != 0;
@@ -1239,10 +1275,11 @@ int main(int argc, char **argv) {
     const char *pretend = getenv("SNOUTLING_PRETEND");  // for the tests and the demo
     if (pretend && !strcmp(pretend, "busy")) act_hot = 1, heat = 1, feel(1, 0);
     if (pretend && !strcmp(pretend, "low")) act_weak = 1;
+    if (pretend && !strcmp(pretend, "unheard")) patience = 14;
     if (pretend && !strcmp(pretend, "break")) { worked = 6; if (shot) d.stay = d.nudge = 1, go(IDLE, .1f); }  // seconds
     if (shot) return save_shot(shot, at);
     if (join && !drop_in) { float lo, hi; bounds(&lo, &hi); d.x = frand(lo, hi); d.y = floor_at(d.x); }  // not on top of the others
     if (drop_in) d.y = areas[0].y + S, go(IDLE, 25);
     load_mood(); ui.last = now();
-    int code = platform_run(); save_mood(); return code;
+    int code = platform_run(); save_mood(); if (tell.id) reminders(NOW, tell.id, 0); return code;
 }

@@ -34,6 +34,25 @@ static int list_pets(char out[][64], int max) {
 }
 static double now(void) { static LARGE_INTEGER f; LARGE_INTEGER t; if (!f.QuadPart) QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t); return (double)t.QuadPart / f.QuadPart; }
 
+// ---- the file with the reminders, in %APPDATA%\\Snoutling
+static void narrow(const wchar_t *w, char *out, int n) { if (!WideCharToMultiByte(CP_UTF8, 0, w, -1, out, n, 0, 0)) *out = 0; }
+static HANDLE rem_mutex;
+static int rem_lock(int on) {
+    if (!rem_mutex) rem_mutex = CreateMutexW(0, 0, L"Local\\SnoutlingReminders");
+    if (!on) return ReleaseMutex(rem_mutex);
+    DWORD r = rem_mutex ? WaitForSingleObject(rem_mutex, 2000) : WAIT_FAILED; return r == WAIT_OBJECT_0 || r == WAIT_ABANDONED;
+}
+static int rem_path(int next, wchar_t *out) {
+    wchar_t dir[900]; DWORD n = GetEnvironmentVariableW(L"APPDATA", dir, 900); if (!n || n >= 900) return 0;
+    wcscat(wcscpy(out, dir), L"\\Snoutling"); CreateDirectoryW(out, 0); wcscat(out, next ? L"\\reminders.new" : L"\\reminders.txt"); return 1;
+}
+static FILE *rem_file(int next, int *missing) {
+    wchar_t p[1000]; if (!rem_path(next, p)) return 0;
+    FILE *f = _wfopen(p, next ? L"wb" : L"rb"); if (!f) *missing = GetFileAttributesW(p) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND;
+    return f;
+}
+static int rem_replace(void) { wchar_t a[1000], b[1000]; return rem_path(1, a) && rem_path(0, b) && MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH); }
+
 // ---- settings
 static DWORD setting(const wchar_t *name, DWORD otherwise) { DWORD v, n = sizeof v; return RegGetValueW(HKEY_CURRENT_USER, KEY, name, RRF_RT_REG_DWORD, 0, &v, &n) ? otherwise : v; }
 static void set_setting(const wchar_t *name, DWORD v) { RegSetKeyValueW(HKEY_CURRENT_USER, KEY, name, REG_DWORD, &v, sizeof v); }
@@ -132,6 +151,90 @@ static void read_mates(void) {
         for (int i = 0; i < 6; i++) v[i] = (INT_PTR)GetPropW(o, facts[i]);
         mates[nmates++] = (Mate){(unsigned long)(UINT_PTR)o, v[0], v[1], v[2], v[3], v[4], v[5]};
     }
+}
+
+// ---- reminders: the bubble next to the pet, and the window to add and remove them
+static HFONT ui_font(void) { static HFONT f; if (!f) f = CreateFontW(-(int)(15 * screen_scale()), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI"); return f; }
+static HWND bub; static wchar_t bub_text[200]; static int bub_w, bub_h, bub_bar;
+static LRESULT CALLBACK bubproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    if (msg == WM_LBUTTONUP) { if (GET_Y_LPARAM(lp) >= bub_h - bub_bar) answered(GET_X_LPARAM(lp) < bub_w / 2); return 0; }
+    if (msg != WM_PAINT) return DefWindowProcW(w, msg, wp, lp);
+    PAINTSTRUCT ps; HDC dc = BeginPaint(w, &ps); int pad = 14 * screen_scale(), y = bub_h - bub_bar; HBRUSH brown = CreateSolidBrush(RGB(138, 75, 34)), light = CreateSolidBrush(RGB(255, 253, 248)), tan = CreateSolidBrush(RGB(233, 223, 211));
+    RECT all = {0, 0, bub_w, bub_h}, in = {2, 2, bub_w - 2, y}, t = {pad, pad, bub_w - pad, y}, a = {0, y, bub_w / 2, bub_h}, b = {bub_w / 2, y, bub_w - 2, bub_h - 2};
+    FillRect(dc, &all, brown); FillRect(dc, &in, light); FillRect(dc, &b, tan); SelectObject(dc, ui_font()); SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(38, 38, 42)); DrawTextW(dc, bub_text, -1, &t, DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL); DrawTextW(dc, L"In 10 min", -1, &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    SetTextColor(dc, RGB(255, 255, 255)); DrawTextW(dc, L"Done", -1, &a, DT_CENTER | DT_VCENTER | DT_SINGLELINE); DeleteObject(brown); DeleteObject(light); DeleteObject(tan); EndPaint(w, &ps); return 0;
+}
+static void bubble(const char *text, int x, int y) {  // x, y: the middle of its lower edge
+    static int ox, oy; if (!text) { if (bub) DestroyWindow(bub); bub = 0; return; }
+    int first = !bub;
+    if (first) {
+        static int known; HINSTANCE in = GetModuleHandleW(0); if (!known) { WNDCLASSW c = {.lpfnWndProc = bubproc, .hInstance = in, .lpszClassName = CLASS L"Bubble", .hCursor = LoadCursorW(0, (LPCWSTR)IDC_HAND)}; RegisterClassW(&c); known = 1; }
+        float k = screen_scale(); int pad = 14 * k; widen(text, bub_text, 200); RECT r = {0, 0, 230 * k, 0}; HDC dc = GetDC(0); HGDIOBJ was = SelectObject(dc, ui_font());
+        DrawTextW(dc, bub_text, -1, &r, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL); SelectObject(dc, was); ReleaseDC(0, dc);
+        bub_bar = 34 * k; bub_w = fmaxf(r.right + 2 * pad, 190 * k); bub_h = r.bottom + pad + pad / 2 + bub_bar;
+        bub = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, CLASS L"Bubble", L"Snoutling reminder", WS_POPUP, 0, 0, bub_w, bub_h, 0, 0, in, 0); if (!bub) return;
+        SetWindowRgn(bub, CreateRoundRectRgn(0, 0, bub_w + 1, bub_h + 1, 24 * k, 24 * k), 0); ox = 1 << 30; oy = 0;
+    }
+    Rect a = area_at(x); x = clampf(x - bub_w / 2, a.x + 4, a.x + a.w - bub_w - 4); y = clampf(y - bub_h, a.y + 4, a.y + a.h - bub_h - 4);
+    if (first || abs(x - ox) + abs(y - oy) > 2) SetWindowPos(bub, HWND_TOPMOST, ox = x, oy = y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);  // a breathing pet does not make it tremble
+}
+static void open_reminders(void) {
+    wchar_t exe[1300], cmd[1400]; program_path(exe, 1300); STARTUPINFOW si = {.cb = sizeof si}; PROCESS_INFORMATION pi; _snwprintf(cmd, 1400, L"\"%ls\" --remind", exe); cmd[1399] = 0;
+    AllowSetForegroundWindow(ASFW_ANY); if (CreateProcessW(exe, cmd, 0, 0, 0, 0, 0, 0, &si, &pi)) { CloseHandle(pi.hThread); CloseHandle(pi.hProcess); }
+}
+static HWND rw, redit, rnote, rlist; static long long rshown[MAXREM + 1]; static int nshown = -1;
+static void rlist_fill(void) {  // only when something changed, so a selection stays
+    Rem *o[MAXREM + 1]; int n = 0; char when[100], line[300]; wchar_t w[300]; static char was[MAXREM + 1][300]; int changed = 0; reminders(LOOK, 0, 0);
+    for (int i = 0; i < nrem; i++) if (rems[i].id) { int j = n++; while (j > 0 && o[j - 1]->when > rems[i].when) o[j] = o[j - 1], j--; o[j] = &rems[i]; }  // soonest first
+    if (n != nshown) changed = 1;
+    for (int i = 0; i < n; i++) { describe(o[i], time(0), when, sizeof when); snprintf(line, sizeof line, "%s: %s", when, o[i]->text); if (rshown[i] != o[i]->id || strcmp(was[i], line)) changed = 1; rshown[i] = o[i]->id; strcpy(was[i], line); }
+    if (!changed) return;
+    nshown = n; SendMessageW(rlist, LB_RESETCONTENT, 0, 0); for (int i = 0; i < n; i++) widen(was[i], w, 300), SendMessageW(rlist, LB_ADDSTRING, 0, (LPARAM)w);
+}
+static int redit_read(char *text, int n, Rem *r) { wchar_t w[400]; GetWindowTextW(redit, w, 400); narrow(w, text, n); return *text && !parse_reminder(text, time(0), r); }
+static void rnote_set(const char *s) { wchar_t w[300], old[300]; widen(s, w, 300); GetWindowTextW(rnote, old, 300); if (wcscmp(w, old)) SetWindowTextW(rnote, w); }
+static LRESULT CALLBACK remproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    char text[1300], when[100], line[300]; Rem r;
+    switch (msg) {
+    case WM_TIMER: rlist_fill(); return 0;
+    case WM_CTLCOLORSTATIC: SetBkMode((HDC)wp, TRANSPARENT); return (LRESULT)GetSysColorBrush(COLOR_WINDOW);
+    case WM_CLOSE: DestroyWindow(w); return 0;
+    case WM_DESTROY: PostQuitMessage(0); return 0;
+    case WM_COMMAND:
+        if ((HWND)lp == redit && HIWORD(wp) == EN_CHANGE) {
+            int ok = redit_read(text, sizeof text, &r); if (ok) describe(&r, time(0), when, sizeof when), snprintf(line, sizeof line, "%s: %s", when, r.text); const char *bad = *text ? parse_reminder(text, time(0), &r) : HINT; rnote_set(ok ? line : bad);
+        }
+        if (LOWORD(wp) == IDCANCEL) DestroyWindow(w);
+        if (LOWORD(wp) == IDOK && redit_read(text, sizeof text, &r)) {
+            describe(&r, time(0), when, sizeof when); if (reminders(ADD, 0, &r)) snprintf(line, sizeof line, "Added: %s", when), SetWindowTextW(redit, L""); else snprintf(line, sizeof line, "The list is full or cannot be written");
+            rnote_set(line); rlist_fill(); SetFocus(redit);
+        }
+        if (LOWORD(wp) == 3) { int i = SendMessageW(rlist, LB_GETCURSEL, 0, 0); if (i >= 0 && i < nshown) rnote_set(reminders(REMOVE, rshown[i], 0) ? "Removed" : "Could not remove it"), rlist_fill(); else rnote_set("Click a reminder in the list first"); }
+        return 0;
+    }
+    return DefWindowProcW(w, msg, wp, lp);
+}
+static int remind_window(void) {
+    HWND old = FindWindowW(CLASS L"Reminders", 0); if (old) { ShowWindow(old, SW_RESTORE); SetForegroundWindow(old); return 0; }
+    HINSTANCE in = GetModuleHandleW(0); WNDCLASSW c = {.lpfnWndProc = remproc, .hInstance = in, .lpszClassName = CLASS L"Reminders", .hCursor = LoadCursorW(0, (LPCWSTR)IDC_ARROW), .hbrBackground = (HBRUSH)(COLOR_WINDOW + 1), .hIcon = LoadIconW(in, MAKEINTRESOURCEW(1))}; RegisterClassW(&c);
+    float k = screen_scale(); RECT r = {0, 0, 480 * k, 330 * k}; DWORD st = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX; AdjustWindowRect(&r, st, 0); int w = r.right - r.left, h = r.bottom - r.top;
+    rw = CreateWindowExW(WS_EX_CONTROLPARENT, CLASS L"Reminders", L"Snoutling reminders", st, (GetSystemMetrics(SM_CXSCREEN) - w) / 2, (GetSystemMetrics(SM_CYSCREEN) - h) / 3, w, h, 0, 0, in, 0); if (!rw) return 1;
+#define PART(cls, text, style, x, y, w, h, id) CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | (style), (int)((x) * k), (int)((y) * k), (int)((w) * k), (int)((h) * k), rw, (HMENU)(INT_PTR)(id), in, 0)
+    redit = PART(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, 16, 16, 364, 28, 10); HWND add = PART(L"BUTTON", L"Add", WS_TABSTOP | BS_DEFPUSHBUTTON, 390, 15, 74, 30, IDOK);
+    rnote = PART(L"STATIC", L"", SS_NOPREFIX | SS_ENDELLIPSIS, 16, 52, 448, 22, 11); rlist = PART(L"LISTBOX", L"", WS_BORDER | WS_TABSTOP | WS_VSCROLL | LBS_NOINTEGRALHEIGHT, 16, 80, 448, 192, 12); HWND del = PART(L"BUTTON", L"Remove", WS_TABSTOP, 374, 284, 90, 30, 3);
+    HWND all[] = {redit, add, rnote, rlist, del}; for (int i = 0; i < 5; i++) SendMessageW(all[i], WM_SETFONT, (WPARAM)ui_font(), 1);
+    SendMessageW(redit, EM_LIMITTEXT, 159, 0); SendMessageW(redit, 0x1501, 1, (LPARAM)L"Call mom at 5 pm"); rnote_set(HINT); rlist_fill();  // 0x1501: the gray example text
+    SetTimer(rw, 1, 1000, 0); ShowWindow(rw, SW_SHOW); SetForegroundWindow(rw); SetFocus(redit);
+    for (MSG m; GetMessageW(&m, 0, 0, 0) > 0;) if (!IsDialogMessageW(rw, &m)) { TranslateMessage(&m); DispatchMessageW(&m); }
+    return 0;
+}
+static int platform_text(int argc, char **argv, char *out, size_t n) {  // what follows --remind, from the wide command line: argv has lost foreign letters
+    (void)argc; (void)argv; int k = 0, i = 1; size_t l = 0; *out = 0; wchar_t **w = CommandLineToArgvW(GetCommandLineW(), &k); if (!w) return 0;
+    while (i < k && wcscmp(w[i], L"--remind")) i++;
+    int any = ++i < k; for (; i < k && l < n; i++) { char t[400]; narrow(w[i], t, sizeof t); l += snprintf(out + l, n - l, "%s%s", l ? " " : "", t); }
+    LocalFree(w); return any;
 }
 
 // ---- menus
@@ -281,7 +384,7 @@ static int platform_run(void) {
         if (t > check) { check = t + 1; full = fullscreen_active(); if (!leader && !find_leader() && FindWindowW(CLASS, 0) == win) lead(); if (!hidden) SetWindowPos(win, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
         int hide = off || full || away;
         if (hide) {
-            if (!hidden) ShowWindow(win, SW_HIDE);
+            if (!hidden) ShowWindow(win, SW_HIDE), tell_end(NOW);
             hidden = 1; ui.last = now(); MsgWaitForMultipleObjects(0, 0, 0, leader && off ? INFINITE : 1000, QS_ALLINPUT); continue;
         }
         POINT p; if (GetCursorPos(&p)) { if (wants_cursor()) cursor_at(p.x, p.y); click_through(p); }

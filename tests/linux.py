@@ -21,7 +21,7 @@ def screen(n):  # -noreset: otherwise it turns programs away for a moment whenev
 class Live:
     def __init__(s, n, pet):
         s.pet, s.fails, s.lines, s.kids, s.tmp = pet, 0, [], [], tempfile.mkdtemp()
-        s.x, s.env = screen(n); s.env.update(SNOUTLING_LOG="1", XDG_CONFIG_HOME=s.tmp)
+        s.x, s.env = screen(n); s.env.update(SNOUTLING_LOG="1", XDG_CONFIG_HOME=s.tmp); s.log = open(f"{s.tmp}/none.txt", "w+")
     def sh(s, *a): return sp.run(a, env=s.env, capture_output=True, text=True, timeout=20).stdout
     def until(s, f, t=5):
         end = time.time() + t
@@ -49,7 +49,7 @@ class Live:
         n = len(s.states()); do(); s.check(s.until(lambda: any(v in want for v in s.states()[n:]), t), f"{what} (then: {' '.join(s.states()[n:]) or 'nothing'})")
     def menu(s, item):  # opens the menu on the body and picks an entry, counted from 0
         m = s.rightclick()
-        if m: s.mouse("mousemove", m[0] + 40, m[1] + int(m[3] * (item + .5) / 6), "sleep", .1, "click", 1)
+        if m: s.mouse("mousemove", m[0] + 40, m[1] + int(m[3] * (item + .5) / 7), "sleep", .1, "click", 1)
         return m
     def rightclick(s):  # it may walk away while being aimed at
         for _ in range(6):
@@ -85,7 +85,7 @@ class Live:
         s.check(s.until(lambda: abs(s.box()[0] + w / 2 - far) < abs(was + w / 2 - far) - 150, 9), "follows the cursor")
         q = s.start("--do", "walk"); s.until(lambda: p.poll() is not None, 5); s.check(p.poll() == 3 and q.poll() is None, f"a new copy replaces it (exit {p.poll()})")
         s.until(s.head, 5); a = s.box()[0]; s.until(lambda: abs(s.box()[0] - a) > 20, 8); b = s.box()[0]; s.check(abs(b - a) > 20, f"walks ({a} -> {b})")
-        q = s.start("--do", "sit"); s.until(s.head, 5); time.sleep(1); s.menu(5); s.until(lambda: q.poll() is not None, 5); s.check(q.poll() == 0, f"menu: quit (exit {q.poll()})")
+        q = s.start("--do", "sit"); s.until(s.head, 5); time.sleep(1); s.menu(6); s.until(lambda: q.poll() is not None, 5); s.check(q.poll() == 0, f"menu: quit (exit {q.poll()})")
     def close(s):
         for p in [*s.kids, s.x]:
             if p.poll() is None: p.terminate()
@@ -141,6 +141,45 @@ def company(job):  # windows to stand on, and two pets at once
     finally: s.close()
     print("\n".join(s.lines), flush=True); return s.fails
 
+def remind(job):  # reminders: the window, the bubble, several pets with one list, and files that are damaged or cannot be written
+    s = Live(*job); f = f"{s.tmp}/snoutling-reminders"
+    def cli(*a): r = sp.run([EXE, "--remind", *a], env=s.env, capture_output=True, text=True, timeout=20); return r.returncode, r.stdout
+    def rows(): return [l.split(" ", 4) for l in open(f).read().splitlines()] if os.path.exists(f) else []
+    def due(text, every=0): t = int(time.time()); s.n = getattr(s, "n", 0) + 1; open(f, "a").write(f"{s.n} {t - 5} {t - 5} {every} {text}\n")
+    def find(name): m = re.search(r'0x(\w+) "%s".* (\d+)x(\d+)\+-?\d+\+-?\d+\s+\+(-?\d+)\+(-?\d+)' % name, s.sh("xwininfo", "-root", "-children")); return m and tuple(map(int, m.groups()[1:]))
+    bub = lambda: (lambda b: b and b[2] > -20 and b)(find("Snoutling reminder")); shut = lambda: s.until(lambda: not bub(), 4); did = lambda w: f"does {w}" in s.said()
+    def click(part):  # 0: Done, 1: In 10 min
+        time.sleep(.7); w, h, x, y = bub(); s.mouse("mousemove", x + w * (1 + 2 * part) // 4, y + h - 14, "sleep", .1, "click", 1)
+    try:
+        c, o = cli("Call Zo\u00eb at 5 pm"); s.check(c == 0 and "5:00 PM: Call Zo\u00eb" in o and rows()[0][4] == "Call Zo\u00eb", f"remind: added from the command line ({o.strip()})"); s.check(cli("Call mom")[0] == 2 and len(rows()) == 1, "remind: without a time it is refused")
+        many = [sp.Popen([EXE, "--remind", f"thing {i} in {i + 60} min"], env=s.env, stdout=sp.DEVNULL) for i in range(40)]; bad = sum(p.wait(20) != 0 for p in many); s.check(not bad and len(rows()) == 41 and len({r[0] for r in rows()}) == 41, f"remind: 40 added at the same moment, none lost ({len(rows())})")
+        os.remove(f); p = s.start("--do", "sit"); s.until(s.head, 5); time.sleep(1); s.menu(5); w = s.until(lambda: "reminders" in s.sh("xdotool", "getwindowfocus", "getwindowname"), 8); s.check(w, "remind: the pet's menu opens the window")
+        s.sh("xdotool", "type", "--delay", "20", "Tea and cake in 20 min"); s.sh("xdotool", "key", "Return"); s.check(s.until(lambda: rows() and rows()[0][4] == "Tea and cake" and abs(int(rows()[0][1]) - time.time() - 1200) < 60, 4), f"remind: typed and added ({rows()})")
+        s.sh("xdotool", "type", "--delay", "20", "Tex"); s.sh("xdotool", "key", "BackSpace"); s.sh("xdotool", "type", "--delay", "20", "st every hour"); s.sh("xdotool", "key", "Return"); s.check(s.until(lambda: len(rows()) == 2 and rows()[1][3:] == ["60", "Test"], 4), f"remind: corrected with Backspace, repeats ({rows()[1:]})")
+        s.sh("xdotool", "type", "--delay", "20", "no time here"); s.sh("xdotool", "key", "Return"); time.sleep(.4); s.check(len(rows()) == 2, "remind: the window refuses one without a time"); cli_again = sp.run([EXE, "--remind"], env=s.env, timeout=8).returncode
+        s.check(cli_again == 0 and len(re.findall('"Snoutling reminders"', s.sh("xwininfo", "-root", "-children"))) == 1, "remind: only one window at a time"); w = find("Snoutling reminders"); s.mouse("mousemove", w[2] + w[0] - 24, w[3] + 101, "click", 1)
+        s.check(s.until(lambda: [r[4] for r in rows()] == ["Test"], 4), f"remind: the cross removes the right one ({rows()})"); s.sh("xdotool", "key", "Escape"); s.check(s.until(lambda: not find("Snoutling reminders"), 4) and p.poll() is None, "remind: Escape closes the window, the pet stays")
+        os.remove(f); s.sh("xdotool", "mousemove", "250", "300"); due("Stretch your legs, and then a much longer text that needs a few lines in the bubble"); s.check(s.until(bub, 16) and s.box()[0] < 500, f"remind: comes to the pointer and shows it ({s.box()[0]})"); time.sleep(.5); b, h = bub(), s.head()
+        s.check(b[2] >= 0 and b[2] + b[0] <= SW and b[3] >= 0 and b[3] + b[1] <= h[1] and b[2] - 30 <= h[0] <= b[2] + b[0] + 30, f"remind: the bubble is whole and above the head (bubble {b}, head {h})"); s.check(550 < int(rows()[0][1]) - time.time() <= 601, "remind: put off at once, so nothing is lost")
+        s.mouse("mousemove", b[2] + 30, b[3] + 12, "click", 1); time.sleep(.5); s.check(bub() and rows(), "remind: a click on the text does nothing"); click(0); s.check(shut() and not rows(), f"remind: Done removes it ({rows()})"); s.check(did("reminder done"), "remind: it is happy about it")
+        due("Water", 60); s.until(bub, 16); click(0); shut(); r = rows(); s.check(len(r) == 1 and 3500 < int(r[0][1]) - time.time() < 3600 and r[0][1] == r[0][2], f"remind: a repeated one comes again in an hour ({r})")
+        os.remove(f); due("Later"); s.until(bub, 16); click(1); gone = shut(); r = rows(); s.check(gone and did("reminder later") and len(r) == 1 and 590 < int(r[0][1]) - time.time() <= 600, f"remind: In 10 min puts it off ({r})")
+        os.remove(f); due("Hold me"); s.until(bub, 16); time.sleep(.6); xy = s.spot(); a = bub(); s.mouse("mousemove", *xy, "mousedown", 1); [s.mouse("mousemove", xy[0] + 30 * k, xy[1] - 12 * k) for k in range(1, 9)]; s.check(s.until(lambda: bub() and bub()[2] > a[2] + 120, 3), f"remind: the bubble moves with a pet that is carried ({a} -> {bub()})"); s.mouse("mouseup", 1)
+        time.sleep(1); s.sh("xdotool", "mousemove", "1500", "200"); me, s.pet, first = s.pet, next(q for q in PETS if q != s.pet), s.log; q = s.start("--join", "--do", "sit"); s.until(s.head, 5); s.pet = me
+        third = next(x for x in PETS if x not in (me, "yuvraj") and x != next(q for q in PETS if q != me)); s.pet = third; log2 = s.log; q3 = s.start("--join", "--do", "sit"); s.until(s.head, 5); log3 = s.log; s.pet = me; out = lambda l: open(l.name).read()
+        was = [out(l).count("has a reminder") for l in (log2, log3)]; s.check(was == [0, 0], f"remind: the others leave it to the pet that has it ({was}, {int(time.time())}, {rows()}, {[[x for x in out(l).splitlines() if 'remind' in x or 'gives' in x] for l in (first, log2, log3)]})"); s.log = first; p2 = s.start("--join", "--do", "sit"); s.until(lambda: p.poll() is not None, 5); new = s.log
+        s.check(p.poll() == 3 and s.until(lambda: sum("has a reminder" in out(l) for l in (log2, log3, new)) == 1, 8), "remind: when that pet leaves, exactly one other brings it"); s.until(bub, 16); click(0); shut(); s.check(not rows(), "remind: answered there")
+        for i in range(3): due(f"Number {i}")
+        s.check(s.until(lambda: len(re.findall('"Snoutling reminder"', s.sh("xwininfo", "-root", "-children"))) == 3, 20), "remind: three at once, one for each pet"); [k.kill() for k in (q, q3, p2)]; s.until(lambda: not bub(), 3); os.remove(f)
+        due("Movie"); p = s.start("--feed", "--do", "sit", stdin=sp.PIPE); tell = lambda x: (p.stdin.write(x.encode()), p.stdin.flush()); tell("c 800 300\nf 0\n"); s.until(bub, 16); tell("f 1\n"); s.check(shut() and s.until(lambda: int(rows()[0][1]) <= time.time(), 3), "remind: a full-screen app hides it"); tell("f 0\n"); s.check(s.until(bub, 16), "remind: and it is back afterwards"); p.kill(); s.until(lambda: not bub(), 3)
+        os.remove(f); due("Nobody there"); s.env["SNOUTLING_PRETEND"] = "unheard"; p = s.start("--do", "sit"); del s.env["SNOUTLING_PRETEND"]; s.until(bub, 16); s.check(s.until(lambda: did("gives up for now") and not bub(), 20) and 540 < int(rows()[0][1]) - time.time() < 601, "remind: not answered, it goes away and tries again later")
+        open(f, "wb").write(b"# groceries: milk\n1 2 3\n\xff\xfe\x01 junk\n"); due("Among junk"); s.until(bub, 16); click(0); shut(); s.check(open(f, "rb").read() == b"# groceries: milk\n1 2 3\n\xff\xfe\x01 junk\n", "remind: other lines in the file are left alone")
+        big = os.urandom(300000); open(f, "wb").write(big); time.sleep(4); s.check(cli("Tea in 5 min")[0] == 2 and open(f, "rb").read() == big and p.poll() is None, "remind: a damaged file is neither used nor overwritten"); os.remove(f)
+        if os.getuid(): due("Locked"); os.chmod(s.tmp, 0o500); s.check(cli("Tea in 5 min")[0] == 2, "remind: says so when it cannot save"); time.sleep(4); s.check(p.poll() is None and not bub(), "remind: the pet lives on with files it cannot write"); os.chmod(s.tmp, 0o700)
+    except Exception as e: s.check(False, f"remind: stopped by {e!r} at line {e.__traceback__.tb_lineno}")
+    finally: os.chmod(s.tmp, 0o700); s.close()
+    print("\n".join(s.lines), flush=True); return s.fails
+
 def live(job):
     s = Live(*job)
     try: s.run()
@@ -169,6 +208,6 @@ if __name__ == "__main__":
     with cf.ThreadPoolExecutor(many) as ex:
         bad = [b for r in ex.map(lambda j: look(j, env), [(p, s) for p in pets for s in dict.fromkeys(STATES + gags(p)) if s not in ("held", "groom", "cute", "fall")]) for b in r]
         print("\n".join("FAIL  " + b for b in bad) or f"PASS  {len(pets)} pets drawn whole in every activity", flush=True); x.terminate(); x.wait()
-        both = [ex.submit(live, (90 + i, p)) for i, p in enumerate(pets)] + [ex.submit(company, (110 + i, p)) for i, p in enumerate(pets[:3])]
+        both = [ex.submit(live, (90 + i, p)) for i, p in enumerate(pets)] + [ex.submit(company, (110 + i, p)) for i, p in enumerate(pets[:3])] + [ex.submit(remind, (120 + i, p)) for i, p in enumerate([p for p in ("rottweiler", "grumbo") if p in pets] or pets[:1])]
         fails = len(bad) + sum(f.result() for f in both)
     sys.exit(fails > 0)

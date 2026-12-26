@@ -3,7 +3,7 @@ LDLIBS = -lEGL -lGLESv2 -lX11 -lXext -lXrandr -lXft -lm
 
 all: rottie
 
-rottie: rottie.c x11.c
+rottie: rottie.c x11.c remind.c
 	$(CC) $(CFLAGS) -s -o $@ rottie.c $(LDLIBS)
 
 UV = uv run --with numpy --with scipy --with pillow --with meshoptimizer --with xatlas --with scikit-image
@@ -35,7 +35,7 @@ check-live: all
 WINCC = gcc
 WINDRES = windres win.rc -O coff -o win.res
 
-windows: rottie.c win.c win_gl.h win.rc
+windows: rottie.c win.c remind.c win_gl.h win.rc
 	$(WINDRES)
 	$(WINCC) -O2 -Wall -Wextra -Wno-missing-field-initializers -Wno-cast-function-type -std=gnu11 -UNDEBUG -s -static -Wl,--subsystem,windows -o snoutling.exe rottie.c win.res -lopengl32 -lgdi32 -ldwmapi -lshell32 -ladvapi32
 

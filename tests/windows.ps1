@@ -74,6 +74,18 @@ Check ((Get-ItemProperty HKCU:\Software\Snoutling).Off -eq 1) 'off is remembered
 $c = Start-Pet '--login' 'login'; Start-Sleep 2; Check (-not $c.HasExited -and -not [U]::IsWindowVisible((Pet))) 'stays off at login'
 $t0 = $c.TotalProcessorTime.TotalMilliseconds; Start-Sleep 3; $c.Refresh(); Check (($c.TotalProcessorTime.TotalMilliseconds - $t0) -lt 60) 'uses no CPU while off'
 $e = Start-Pet '--do sleep' 'sleep'; Start-Sleep 2; Check ([U]::IsWindowVisible((Pet))) 'starting it by hand switches it on'
+# reminders: the command line, the window, and the bubble
+$file = "$env:APPDATA\Snoutling\reminders.txt"; Remove-Item $file -ErrorAction SilentlyContinue
+$p = Start-Process $exe -ArgumentList "--remind Call Zo$([char]0xeb) in 30 min" -PassThru -Wait -RedirectStandardOutput "$out\remind.txt"; $rows = @([IO.File]::ReadAllLines($file)); Check ($p.ExitCode -eq 0 -and $rows.Count -eq 1 -and $rows[0].EndsWith(" 0 Call Zo$([char]0xeb)")) "remind: added from the command line ($rows)"
+$p = Start-Process $exe -ArgumentList '--remind Call mom' -PassThru -Wait -RedirectStandardError "$out\remind-bad.txt"; Check ($p.ExitCode -eq 2) 'remind: without a time it is refused'
+$many = 1..12 | ForEach-Object { $q = Start-Process $exe -ArgumentList "--remind thing $_ in $(60 + $_) min" -PassThru -RedirectStandardOutput "$out\many-$_.txt"; $null = $q.Handle; $q }; $many | ForEach-Object { [void]$_.WaitForExit(20000) }; Check (@([IO.File]::ReadAllLines($file)).Count -eq 13) "remind: 12 added at the same moment, none lost ($(@([IO.File]::ReadAllLines($file)).Count))"
+$w = Start-Pet '--remind' 'window'; Start-Sleep 3; $h = [U]::FindWindow('SnoutlingPetReminders', [NullString]::Value); Check ($h -ne 0) 'remind: the window opens'
+[void][U]::SetForegroundWindow($h); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('Tea in 20 min'); Start-Sleep -Milliseconds 700; Snap 'reminders'; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 1
+Check (@([IO.File]::ReadAllLines($file) -like '* 0 Tea').Count -eq 1) 'remind: typed and added'; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Check ($w.WaitForExit(4000)) 'remind: Escape closes the window'
+$t = [DateTimeOffset]::Now.ToUnixTimeSeconds(); [IO.File]::WriteAllText($file, "7 $($t - 5) $($t - 5) 0 Stretch your legs`n"); $b = 0
+foreach ($i in 1..80) { $b = [U]::FindWindow('SnoutlingPetBubble', [NullString]::Value); if ($b -ne 0) { break }; Start-Sleep -Milliseconds 200 }
+Start-Sleep 1; Snap 'reminder'; $r = New-Object U+RECT; [void][U]::GetWindowRect($b, [ref]$r); Check ($b -ne 0 -and $r.L -ge 0 -and $r.T -ge 0) "remind: the bubble shows ($($r.L),$($r.T))"
+Click ($r.L + [int](($r.R - $r.L) / 4)) ($r.B - 14); Start-Sleep 1; Check ([U]::FindWindow('SnoutlingPetBubble', [NullString]::Value) -eq 0 -and (Get-Item $file).Length -eq 0) 'remind: Done closes it and clears the reminder'
 # two pets, a window to climb on, and the pet menu's Hide
 $f = Start-Pet '--join --pet maine-coon --do sit' 'join'; Start-Sleep 3
 Check (-not $e.HasExited -and (Named 'maine-coon') -ne 0 -and (Named 'rottweiler') -ne 0) 'two pets run together'; Snap 'two'
