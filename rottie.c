@@ -1145,6 +1145,7 @@ static void soak(const char *name) {
         if (i % 100000 < 2) refresh = (float[]){60, 144, 30, 75, 240}[i / 100000 % 5];
         hour = i / 9000 % 24;
         if (e >= 20 && e < 24) { Rect *w = &fake[rand() % 5]; *w = rand() % 4 ? (Rect){rand() % 3000 - 100, rand() % 900 + 40, rand() % 1200 + 100, rand() % 700 + 50} : (Rect){0}; }
+        if (e >= 45 && e < 60 && d.perch) fake[d.perch - 1] = (Rect){0};  // the window it stands on closes
         if (i % 2000 < 300) { fake[0].x += i % 4000 < 2000 ? 3 : -3; fake[0].y += i % 8000 < 4000 ? 1 : -1; }  // one is being dragged
         float y0 = d.y; int held = d.st == HELD; fake_look(); moved |= d.y != y0;
         if (i % 30 < 2) { nledges = 0; for (int w = 0; w < 5; w++) if (fake[w].w) add_window(fake, w, w + 1); settle(); }
