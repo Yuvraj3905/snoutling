@@ -15,6 +15,7 @@ public static class U {
   [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
   [DllImport("dwmapi.dll")] public static extern int DwmFlush();
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   public struct RECT { public int L, T, R, B; } public struct POINT { public int X, Y; }
 }
 '@
