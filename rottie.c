@@ -531,7 +531,11 @@ static struct {
 static float refresh = 60;
 static int curx, cury;
 
-static Rem tell; static int telling;  // a reminder to bring, and whether its bubble is open
+enum { OFF, WORK, REST };
+static int focus, work_for = 25 * 60, rest_for = 5 * 60; static long long focus_end;  // the focus timer
+static int noise;  // sound wanted
+static void speak(void);
+static Rem tell; static int telling;  // a reminder to bring (id -1: from the focus timer), and whether its bubble is open
 static int chatty;  // SNOUTLING_LOG is set: tell the tests what happens
 static void go(int st, float dur) { if (chatty) fprintf(stderr, "state %s\n", names[st]); d.st = st; d.t = 0; d.dur = dur; d.landed = 0; }
 static void go_to(float x, int st) { d.tx = x; d.dir = x > d.x ? 1 : -1; go(st, 30); }
@@ -671,7 +675,7 @@ static void answer(void) {  // another pet wants to play with this one
     const Mate *m = 0; for (int i = 0; i < nmates; i++) if (mates[i].to == self && mates[i].want && level(&mates[i])) m = &mates[i];
     if (!m) { d.answered = 0; return; }
     if (d.want) { if (self > m->id) return; d.want = 0; d.to = 0; }  // both asked at once
-    if (d.st == HELD || d.st == SLEEP || d.follow || d.stay || d.sulk > 0 || tell.id) return;
+    if (d.st == HELD || d.st == SLEEP || d.follow || d.stay || d.sulk > 0 || tell.id || focus == WORK) return;
     d.social = fmaxf(d.social, 12); d.leap = 0; float gap = fabsf(m->x - d.x);
     if (m->want == CHASE) {
         if (m->st == RUN && gap > 1.8f * S && d.st != RUN) { say("run after"); beside(m, 1.5f, RUN); }
@@ -691,10 +695,11 @@ static void think(void) {  // choose what to do next
         if (d.hello < 9 && up && (curx < lo || curx > hi)) { hop_down(); return; }
         if (fabsf(curx - d.x) > 1.6f * S && (!d.hello || d.hello++ < 3)) { go_to(clampf(curx, lo, hi), d.hello || fabsf(curx - d.x) > 5 * S ? RUN : WALK); return; }
         if (d.nudge && tell.id) { d.nudge = d.hello = 0; d.wagamp = 1; d.attention = 8; telling = 1; act(ngag ? IDLE : SIT); return; }
-        if (d.nudge) { d.nudge = d.hello = 0; d.wagamp = 1; d.attention = 8; int b = ngag ? TAIL4 : HEAD; emit(&(Cue){0, CUP, b, J[b]}); if (ngag) gag(G_WAKE); else act(BOW); return; }
+        if (d.nudge) { d.nudge = d.hello = 0; d.wagamp = 1; d.attention = 8; int b = ngag ? TAIL4 : HEAD; emit(&(Cue){0, CUP, b, J[b]}); speak(); if (ngag) gag(G_WAKE); else act(BOW); return; }
         if (d.hello) { d.hello = 0; d.wagamp = 1; d.attention = 8; act(K->tricks[JUMP] > 0 ? JUMP : (int)K->dbl); return; }
     }
     if (telling) { act(ngag ? IDLE : SIT); return; }  // waits for an answer
+    if (focus == WORK) { go(SLEEP, 3600); return; }  // naps so you can work
     if (d.want && play()) return;
     if (d.sulk > 0) { go(LIE, d.sulk + 1); return; }
     if (d.st == SLEEP) { act(BOW); return; }  // stretch after a nap
@@ -973,7 +978,7 @@ static void pointer_up(int x, int y) {
         else ui.tap = now(), ui.head = hypotf(x - wx - h.x, y - wy - h.y) < K->headr * S;
     }
 }
-enum { NMENU = 7 };
+enum { NMENU = 9 };
 static double moved, since;  // when the pointer last moved, when this stretch of work began
 #ifdef _WIN32
 #define LEAVE "Hide"  // the tray icon stays, to bring it back
@@ -981,10 +986,12 @@ static double moved, since;  // when the pointer last moved, when this stretch o
 #define LEAVE "Quit"
 #endif
 static const char *menu_item(int i) {
-    const char *it[NMENU] = {d.follow ? "Stop following" : "Follow my cursor", d.stay ? "Wander again" : "Stay here", d.st == SLEEP ? "Wake up" : "Go to sleep", ngag ? "Put on a show" : (int)K->dbl == CUTE ? "Do something cute" : "Belly rub", breaks ? "No break reminders" : "Remind me of breaks", "Reminders...", LEAVE};
+    static char stop[40]; long long left = (focus_end - time(0) + 59) / 60; snprintf(stop, sizeof stop, focus == WORK ? "Stop focus (%d min)" : "Stop focus timer", left > 0 ? (int)left : 0);
+    const char *it[NMENU] = {d.follow ? "Stop following" : "Follow my cursor", d.stay ? "Wander again" : "Stay here", d.st == SLEEP ? "Wake up" : "Go to sleep", ngag ? "Put on a show" : (int)K->dbl == CUTE ? "Do something cute" : "Belly rub", breaks ? "No break reminders" : "Remind me of breaks", "Reminders...", focus ? stop : "Focus for 25 minutes", noise ? "Turn sound off" : "Turn sound on", LEAVE};
     return it[i];
 }
 static void save_mood(void); static void open_reminders(void);  // starts this program again with --remind
+static void set_focus(int f);
 static int menu_pick(int m) {  // returns 1 for the last item
     ui.last = now();
     if (m == 0) d.follow = !d.follow, d.stay = 0, d.attention = 3, go(IDLE, .1f);
@@ -993,6 +1000,8 @@ static int menu_pick(int m) {  // returns 1 for the last item
     if (m == 3) show_off();
     if (m == 4) breaks = !breaks, since = now(), save_mood();
     if (m == 5) open_reminders();
+    if (m == 6) set_focus(focus ? OFF : WORK);
+    if (m == 7) noise = !noise, save_mood(), speak();
     return m == NMENU - 1;
 }
 static void areas_changed(void) { float lo, hi; read_areas(); bounds(&lo, &hi); if (d.st != HELD) d.x = clampf(d.x, lo, hi); d.tx = clampf(d.tx, lo, hi); }
@@ -1015,34 +1024,46 @@ static void feel(float busy, int low) {  // every two seconds: how the computer 
 static void read_ledges(void); static void share(Mate m); static void read_mates(void);
 static float machine_busy(void); static int machine_low(void);  // share of processor time in use since the last call, or -1; running on a battery that is nearly empty
 static void remember(const char *text); static int recall(char *text, int n);
-// The bubble with a reminder: 0 closes it. Its buttons call answered().
-static void bubble(const char *text, int x, int y);
+// The bubble with a reminder and two buttons, which call answered(1) and answered(0). No text closes it.
+static void bubble(const char *text, const char *yes, const char *no, int x, int y);
+static void play_sound(const char *path);  // a WAV file, without waiting for it
+static void speak(void) { char dir[4000], p[4200]; if (!noise) return; program_dir(dir, sizeof dir); snprintf(p, sizeof p, "%s/pets/%s.wav", dir, petname); say("sound"); play_sound(p); }
 static double tell_at; static float patience = 100;  // seconds
 static void tell_end(int how) {  // DONE, LATER, NOW: hands it to whoever is next, 0: nobody answered, it is back in a while by itself
     if (!tell.id) return;
-    if (how) reminders(how, tell.id, 0);
-    tell.id = 0; telling = 0; bubble(0, 0, 0); d.nudge = 0;
+    if (tell.id > 0 && how) reminders(how, tell.id, 0);
+    if (tell.id < 0 && !how) focus = OFF;  // nobody there
+    tell.id = 0; telling = 0; bubble(0, 0, 0, 0, 0); d.nudge = 0;
+}
+static void set_focus(int f) {
+    if (tell.id < 0) tell_end(DONE);
+    focus = f; focus_end = time(0) + (f == WORK ? work_for : rest_for); say(f == WORK ? "focus" : f == REST ? "rest" : "focus over");
+    if (f == WORK) d.follow = 0, d.want = 0, d.to = 0, d.leap = 0, d.hello = d.nudge = 0;
+    if (d.st != HELD) go(IDLE, .3f);
 }
 static void answered(int done) {
+    if (tell.id < 0) { set_focus(!done ? OFF : focus == WORK ? REST : WORK); return; }
     say(done ? "reminder done" : "reminder later"); tell_end(done ? DONE : LATER);
     if (done && d.st != HELD) { d.wagamp = 1; if (ngag) gag(pick_gag(1, -1)); else act(K->tricks[JUMP] > 0 ? JUMP : (int)K->dbl); }
 }
+static void bring(double t) { tell_at = t; d.hello = d.nudge = 1; d.want = 0; d.leap = 0; go(IDLE, .3f); }
 static void bring_reminders(double t) {
-    static double at;
-    if (!tell.id && t > at) { at = t + 3; if (d.st != HELD && reminders(CLAIM, 0, &tell)) { tell_at = t; d.hello = d.nudge = 1; d.want = 0; d.leap = 0; go(IDLE, .3f); say("has a reminder"); } else tell.id = 0; }
-    if (!tell.id) return;
+    static double at; static int said;
+    if (!tell.id && focus && d.st != HELD && time(0) >= focus_end) { tell = (Rem){.id = -1}; strcpy(tell.text, focus == WORK ? "25 minutes done. Time for a break!" : "The break is over. Ready for another round?"); bring(t); say(focus == WORK ? "work is over" : "rest is over"); }
+    if (!tell.id && t > at) { at = t + 3; if (d.st != HELD && reminders(CLAIM, 0, &tell)) bring(t), say("has a reminder"); else tell.id = 0; }
+    if (!tell.id) { said = 0; return; }
     if (!telling && t - tell_at > 10) telling = 1, d.nudge = d.hello = 0;  // could not get to the pointer: tells it from where it is
-    if (telling) { int x, y; window_pos(&x, &y); V3 h = head_at(); bubble(tell.text, x + (int)h.x, y + (int)(h.y - .42f * S)); }
+    if (telling) { int x, y; window_pos(&x, &y); V3 h = head_at(); int own = tell.id > 0; if (!said) said = 1, speak(); bubble(tell.text, own ? "Done" : focus == WORK ? "Take 5 min" : "Start", own ? "In 10 min" : "Stop", x + (int)h.x, y + (int)(h.y - .42f * S)); }
     if (t - tell_at > patience) say("gives up for now"), tell_end(0);
 }
 static void load_mood(void) {
     char t[80]; float fond, energy; long long then; d.fond = .3f; d.energy = .8f; d.social = 8;
-    if (recall(t, sizeof t) && sscanf(t, "%f %f %lld %d", &fond, &energy, &then, &breaks) >= 3 && isfinite(fond) && isfinite(energy)) {
+    if (recall(t, sizeof t) && sscanf(t, "%f %f %lld %d %d", &fond, &energy, &then, &breaks, &noise) >= 3 && isfinite(fond) && isfinite(energy)) {
         float hours = clampf((time(0) - then) / 3600.f, 0, 1e4f);  // it rests and slowly forgets while it is off
         d.fond = clampf(fond - hours / 2000, .1f, 1); d.energy = clampf(energy + hours, 0, 1);
     }
 }
-static void save_mood(void) { char t[80]; snprintf(t, sizeof t, "%.3f %.3f %lld %d", d.fond, d.energy, (long long)time(0), breaks); remember(t); }
+static void save_mood(void) { char t[80]; snprintf(t, sizeof t, "%.3f %.3f %lld %d %d", d.fond, d.energy, (long long)time(0), breaks, noise); remember(t); }
 static void look_around(double t) {
     static double ledge_at, mate_at, minute_at, feel_at, power_at; static int low; int x = 0, y = 0;
     if (t > minute_at) { if (minute_at) save_mood(); minute_at = t + 60; time_t c = time(0); struct tm *l = localtime(&c); if (l) hour = l->tm_hour; }
@@ -1055,7 +1076,7 @@ static void look_around(double t) {
 static int wants_cursor(void) { return ui.frame % 4 == 0 || d.st == HELD; }
 static void cursor_at(int x, int y) {
     int news = watch(now(), abs(x - curx) + abs(y - cury) > 3);
-    if (d.st != HELD && (news == BACK || (news == DUE && breaks))) { d.hello = 1; d.nudge = news == DUE; d.want = 0; go(IDLE, .3f); say(news == DUE ? "take a break" : "welcome back"); }
+    if (d.st != HELD && ((news == BACK && focus != WORK) || (news == DUE && breaks && !focus))) { d.hello = 1; d.nudge = news == DUE; d.want = 0; go(IDLE, .3f); say(news == DUE ? "take a break" : "welcome back"); }
     if (abs(x - curx) + abs(y - cury) > 3 && hypotf(x - d.x, y - d.y + S) < 6 * S) d.attention = 3;
     curx = x; cury = y;
 }
@@ -1159,6 +1180,7 @@ static void soak(const char *name) {
             if (e == 14) d.hello = 1, d.nudge = rand() & 1, go(IDLE, .3f);
             if (e == 24) tell.id = 1, d.hello = d.nudge = 1, go(IDLE, .3f);
             if (e >= 25 && e < 45) tell.id = telling = 0;
+            if (e == 60 || e == 61) set_focus(e == 60 ? WORK : OFF);
             if (e >= 16 && e < 20) for (int k = 0; k < 40; k++) feel(e & 1, e > 17);
             if (e == 13) {  // a screen comes or goes
                 moved = 1; nareas = 3 - nareas;
@@ -1180,6 +1202,9 @@ static void soak(const char *name) {
     static const char *const all[] = {"perch", "leap", "hop down", "fall", "nap together", "greet", "chase", "run after", "come to you", "sulk", "pant", "battery low", "charged"};
     for (unsigned i = 0; i < sizeof all / sizeof *all; i++) if (!strstr(heard, all[i])) { fprintf(stderr, "%s never does: %s\n", name, all[i]); exit(1); }
     memset(&pet, 0, sizeof pet); nledges = 0; nmates = 0; d.perch = 0; d.want = 0; d.sulk = 0; d.hello = d.nudge = 0; d.leap = 0; hour = 12; heat = 0; hot = weak = nfx = telling = 0; tell.id = 0;
+    set_focus(WORK); int naps = 0; for (int i = 0; i < 60 * 300; i++) { if (i % 3000 == 1500) tapped(i & 1); update(1 / 60.f); naps += d.st == SLEEP; }
+    if (naps < 60 * 200) { fprintf(stderr, "%s does not nap while you focus: %d\n", name, naps); exit(1); }
+    set_focus(OFF);
     d.follow = 1; d.stay = 0; nareas = 2;  // it must come when following, from anywhere to anywhere
     for (int k = 0; k < 20; k++) {
         curx = k & 1 ? frand(200, 900) : frand(2400, 3100); go(IDLE, 5); int i = 0;
@@ -1277,10 +1302,11 @@ int main(int argc, char **argv) {
     if (pretend && !strcmp(pretend, "busy")) act_hot = 1, heat = 1, feel(1, 0);
     if (pretend && !strcmp(pretend, "low")) act_weak = 1;
     if (pretend && !strcmp(pretend, "unheard")) patience = 14;
+    if (pretend && !strcmp(pretend, "focus")) work_for = 8, rest_for = 5;
     if (pretend && !strcmp(pretend, "break")) { worked = 6; if (shot) d.stay = d.nudge = 1, go(IDLE, .1f); }  // seconds
     if (shot) return save_shot(shot, at);
     if (join && !drop_in) { float lo, hi; bounds(&lo, &hi); d.x = frand(lo, hi); d.y = floor_at(d.x); }  // not on top of the others
     if (drop_in) d.y = areas[0].y + S, go(IDLE, 25);
     load_mood(); ui.last = now();
-    int code = platform_run(); save_mood(); if (tell.id) reminders(NOW, tell.id, 0); return code;
+    int code = platform_run(); save_mood(); if (tell.id > 0) reminders(NOW, tell.id, 0); return code;
 }

@@ -87,6 +87,10 @@ $t = [DateTimeOffset]::Now.ToUnixTimeSeconds(); [IO.File]::WriteAllText($file, "
 foreach ($i in 1..80) { $b = [U]::FindWindow('SnoutlingPetBubble', [NullString]::Value); if ($b -ne 0) { break }; Start-Sleep -Milliseconds 200 }
 Start-Sleep 1; Snap 'reminder'; $r = New-Object U+RECT; [void][U]::GetWindowRect($b, [ref]$r); Check ($b -ne 0 -and $r.L -ge 0 -and $r.T -ge 0) "remind: the bubble shows ($($r.L),$($r.T))"
 Click ($r.L + [int](($r.R - $r.L) / 4)) ($r.B - 14); Start-Sleep 1; Check ([U]::FindWindow('SnoutlingPetBubble', [NullString]::Value) -eq 0 -and (Get-Item $file).Length -eq 0) 'remind: Done closes it and clears the reminder'
+# focus timer and sound, from the pet's menu
+foreach ($keys in '{UP}{UP}{ENTER}', '{UP}{UP}{UP}{ENTER}') { Start-Sleep 3; $q = Aim; [U]::mouse_event(8,0,0,0,0); [U]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; [System.Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep 1 }
+$said = Get-Content "$out\sleep.txt"; Check ($said -contains 'does sound') 'menu: sound on'; Check ($said -contains 'does focus') 'menu: focus timer starts'; Start-Sleep 1; Check (@((Get-Content "$out\sleep.txt") -like 'state *')[-1] -eq 'state sleep') 'naps while you focus'
+Start-Sleep 1; $q = Aim; [U]::mouse_event(8,0,0,0,0); [U]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; Snap 'menu-focus'; [System.Windows.Forms.SendKeys]::SendWait('{UP}{UP}{UP}{ENTER}'); Start-Sleep 1; Check ((Get-Content "$out\sleep.txt") -contains 'does focus over') 'menu: focus timer stops'
 # two pets, a window to climb on, and the pet menu's Hide
 $f = Start-Pet '--join --pet maine-coon --do sit' 'join'; Start-Sleep 3
 Check (-not $e.HasExited -and (Named 'maine-coon') -ne 0 -and (Named 'rottweiler') -ne 0) 'two pets run together'; Snap 'two'

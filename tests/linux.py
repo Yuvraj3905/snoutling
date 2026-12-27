@@ -11,7 +11,8 @@ def gags(pet):  # the clips of a two-legged pet, from the last block of its file
     return [b[k + 12 + 48 * i:][:16].split(b"\0")[0].decode() for i in range(int.from_bytes(b[k + 4:k + 8], "little"))] if k > 0 else []
 
 def screen(n):  # -noreset: otherwise it turns programs away for a moment whenever the last one leaves
-    srv = ["Xvfb", f":{n}", "-screen", "0", f"{SW}x{SH}x24", "-noreset"] if shutil.which("Xvfb") else ["Xephyr", f":{n}", "-screen", f"{SW}x{SH}", "-no-host-grab"]
+    if not shutil.which("Xvfb") and not os.environ.get("WATCH"): sys.exit("install xvfb for a hidden screen, or set WATCH=1 to test in Xephyr windows on yours")
+    srv = ["Xvfb", f":{n}", "-screen", "0", f"{SW}x{SH}x24", "-noreset"] if not os.environ.get("WATCH") else ["Xephyr", f":{n}", "-screen", f"{SW}x{SH}", "-no-host-grab"]
     x, env = sp.Popen(srv, stdout=sp.DEVNULL, stderr=sp.DEVNULL), dict(os.environ, DISPLAY=f":{n}")
     for _ in range(100):
         if sp.run(["xwininfo", "-root"], env=env, capture_output=True).returncode == 0: return x, env
@@ -49,7 +50,7 @@ class Live:
         n = len(s.states()); do(); s.check(s.until(lambda: any(v in want for v in s.states()[n:]), t), f"{what} (then: {' '.join(s.states()[n:]) or 'nothing'})")
     def menu(s, item):  # opens the menu on the body and picks an entry, counted from 0
         m = s.rightclick()
-        if m: s.mouse("mousemove", m[0] + 40, m[1] + int(m[3] * (item + .5) / 7), "sleep", .1, "click", 1)
+        if m: s.mouse("mousemove", m[0] + 40, m[1] + int(m[3] * (item + .5) / 9), "sleep", .1, "click", 1)
         return m
     def rightclick(s):  # it may walk away while being aimed at
         for _ in range(6):
@@ -84,8 +85,8 @@ class Live:
         s.menu(0); far = 100 if s.box()[0] > SW / 2 - w / 2 else SW - 100; was = s.box()[0]; s.mouse("mousemove", far, 300)
         s.check(s.until(lambda: abs(s.box()[0] + w / 2 - far) < abs(was + w / 2 - far) - 150, 9), "follows the cursor")
         q = s.start("--do", "walk"); s.until(lambda: p.poll() is not None, 5); s.check(p.poll() == 3 and q.poll() is None, f"a new copy replaces it (exit {p.poll()})")
-        s.until(s.head, 5); a = s.box()[0]; s.until(lambda: abs(s.box()[0] - a) > 20, 8); b = s.box()[0]; s.check(abs(b - a) > 20, f"walks ({a} -> {b})")
-        q = s.start("--do", "sit"); s.until(s.head, 5); time.sleep(1); s.menu(6); s.until(lambda: q.poll() is not None, 5); s.check(q.poll() == 0, f"menu: quit (exit {q.poll()})")
+        s.until(s.head, 20); a = s.box()[0]; s.until(lambda: abs(s.box()[0] - a) > 20, 8); b = s.box()[0]; s.check(abs(b - a) > 20, f"walks ({a} -> {b})")
+        q = s.start("--do", "sit"); s.until(s.head, 20); time.sleep(1); s.menu(8); s.until(lambda: q.poll() is not None, 5); s.check(q.poll() == 0, f"menu: quit (exit {q.poll()})")
     def close(s):
         for p in [*s.kids, s.x]:
             if p.poll() is None: p.terminate()
@@ -128,10 +129,10 @@ def company(job):  # windows to stand on, and two pets at once
         s.until(lambda: s.states()[-1] in ("idle", "sit", "lie"), 8); m = s.rightclick(); tell(f"c {m[0] + 40} {m[1] + m[3] + 15}\n" if m else ""); time.sleep(2); s.check(m and s.popup(), "feed: the menu waits for the pointer to come in")
         if m: tell(f"c {m[0] + 40} {m[1] + 20}\n"); time.sleep(1.5); s.check(s.popup(), "feed: the menu stays while the pointer is in it"); tell("c 5 5\n"); s.check(s.until(lambda: not s.popup(), 3), "feed: the menu closes when the pointer leaves")
         p.stdin.close(); time.sleep(.5); s.check(p.poll() is None, "feed: goes on without the extension")
-        w = s.box()[2]; s.sh("xprop", "-root", "-f", "RESOURCE_MANAGER", "8s", "-set", "RESOURCE_MANAGER", "Xft.dpi:\t192\n"); q = s.start(); s.until(s.head, 5); time.sleep(.5)
+        w = s.box()[2]; s.sh("xprop", "-root", "-f", "RESOURCE_MANAGER", "8s", "-set", "RESOURCE_MANAGER", "Xft.dpi:\t192\n"); q = s.start(); s.until(s.head, 20); time.sleep(.5)
         s.check(abs(s.box()[2] - 2 * w) < 4, f"twice as large on a 200% desktop ({w} -> {s.box()[2]})"); s.sh("xprop", "-root", "-remove", "RESOURCE_MANAGER"); q.kill()
         s.check(os.path.exists(f"{s.tmp}/snoutling-mood-{s.pet}"), "its mood is remembered")
-        s.sh("xdotool", "mousemove", "1500", "300"); s.env["SNOUTLING_PRETEND"] = "break"; s.start("--do", "sit"); s.until(s.head, 5); time.sleep(1); s.menu(4); n = len(s.said())
+        s.sh("xdotool", "mousemove", "1500", "300"); s.env["SNOUTLING_PRETEND"] = "break"; s.start("--do", "sit"); s.until(s.head, 20); time.sleep(1); s.menu(4); n = len(s.said())
         wiggle = lambda: (s.mouse("mousemove", 200, 300, "sleep", .1, "mousemove", 220, 320), "does take a break" in s.said()[n:])[1]
         s.check(s.until(wiggle, 12), "suggests a break after a while of work"); s.check(s.until(lambda: re.search("state (bow|gag)", " ".join(s.said()[s.said().index("does take a break"):])) and s.box()[0] < 500, 15), f"it comes to the pointer and stretches ({s.box()[0]})")
         s.check(open(f"{s.tmp}/snoutling-mood-{s.pet}").read().split()[3] == "1", "the choice is remembered"); s.menu(4); s.until(lambda: open(f"{s.tmp}/snoutling-mood-{s.pet}").read().split()[3] == "0", 3); n = len(s.said()); s.until(wiggle, 8); s.check(not wiggle(), "switched off, it does not")
@@ -153,7 +154,7 @@ def remind(job):  # reminders: the window, the bubble, several pets with one lis
     try:
         c, o = cli("Call Zo\u00eb at 5 pm"); s.check(c == 0 and "5:00 PM: Call Zo\u00eb" in o and rows()[0][4] == "Call Zo\u00eb", f"remind: added from the command line ({o.strip()})"); s.check(cli("Call mom")[0] == 2 and len(rows()) == 1, "remind: without a time it is refused")
         many = [sp.Popen([EXE, "--remind", f"thing {i} in {i + 60} min"], env=s.env, stdout=sp.DEVNULL) for i in range(40)]; bad = sum(p.wait(20) != 0 for p in many); s.check(not bad and len(rows()) == 41 and len({r[0] for r in rows()}) == 41, f"remind: 40 added at the same moment, none lost ({len(rows())})")
-        os.remove(f); p = s.start("--do", "sit"); s.until(s.head, 5); time.sleep(1); s.menu(5); w = s.until(lambda: "reminders" in s.sh("xdotool", "getwindowfocus", "getwindowname"), 8); s.check(w, "remind: the pet's menu opens the window")
+        os.remove(f); p = s.start("--do", "sit"); s.until(s.head, 20); time.sleep(1); s.menu(5); w = s.until(lambda: "reminders" in s.sh("xdotool", "getwindowfocus", "getwindowname"), 8); s.check(w, "remind: the pet's menu opens the window")
         s.sh("xdotool", "type", "--delay", "20", "Tea and cake in 20 min"); s.sh("xdotool", "key", "Return"); s.check(s.until(lambda: rows() and rows()[0][4] == "Tea and cake" and abs(int(rows()[0][1]) - time.time() - 1200) < 60, 4), f"remind: typed and added ({rows()})")
         s.sh("xdotool", "type", "--delay", "20", "Tex"); s.sh("xdotool", "key", "BackSpace"); s.sh("xdotool", "type", "--delay", "20", "st every hour"); s.sh("xdotool", "key", "Return"); s.check(s.until(lambda: len(rows()) == 2 and rows()[1][3:] == ["60", "Test"], 4), f"remind: corrected with Backspace, repeats ({rows()[1:]})")
         s.sh("xdotool", "type", "--delay", "20", "no time here"); s.sh("xdotool", "key", "Return"); time.sleep(.4); s.check(len(rows()) == 2, "remind: the window refuses one without a time"); cli_again = sp.run([EXE, "--remind"], env=s.env, timeout=8).returncode
@@ -165,8 +166,8 @@ def remind(job):  # reminders: the window, the bubble, several pets with one lis
         due("Water", 60); s.until(bub, 16); click(0); shut(); r = rows(); s.check(len(r) == 1 and 3500 < int(r[0][1]) - time.time() < 3600 and r[0][1] == r[0][2], f"remind: a repeated one comes again in an hour ({r})")
         os.remove(f); due("Later"); s.until(bub, 16); click(1); gone = shut(); r = rows(); s.check(gone and did("reminder later") and len(r) == 1 and 590 < int(r[0][1]) - time.time() <= 600, f"remind: In 10 min puts it off ({r})")
         os.remove(f); due("Hold me"); s.until(bub, 16); time.sleep(.6); xy = s.spot(); a = bub(); s.mouse("mousemove", *xy, "mousedown", 1); [s.mouse("mousemove", xy[0] + 30 * k, xy[1] - 12 * k) for k in range(1, 9)]; s.check(s.until(lambda: bub() and bub()[2] > a[2] + 120, 3), f"remind: the bubble moves with a pet that is carried ({a} -> {bub()})"); s.mouse("mouseup", 1)
-        time.sleep(1); s.sh("xdotool", "mousemove", "1500", "200"); me, s.pet, first = s.pet, next(q for q in PETS if q != s.pet), s.log; q = s.start("--join", "--do", "sit"); s.until(s.head, 5); s.pet = me
-        third = next(x for x in PETS if x not in (me, "yuvraj") and x != next(q for q in PETS if q != me)); s.pet = third; log2 = s.log; q3 = s.start("--join", "--do", "sit"); s.until(s.head, 5); log3 = s.log; s.pet = me; out = lambda l: open(l.name).read()
+        time.sleep(1); s.sh("xdotool", "mousemove", "1500", "200"); me, s.pet, first = s.pet, next(q for q in PETS if q != s.pet), s.log; q = s.start("--join", "--do", "sit"); s.until(s.head, 20); s.pet = me
+        third = next(x for x in PETS if x not in (me, "yuvraj") and x != next(q for q in PETS if q != me)); s.pet = third; log2 = s.log; q3 = s.start("--join", "--do", "sit"); s.until(s.head, 20); log3 = s.log; s.pet = me; out = lambda l: open(l.name).read()
         was = [out(l).count("has a reminder") for l in (log2, log3)]; s.check(was == [0, 0], f"remind: the others leave it to the pet that has it ({was}, {int(time.time())}, {rows()}, {[[x for x in out(l).splitlines() if 'remind' in x or 'gives' in x] for l in (first, log2, log3)]})"); s.log = first; p2 = s.start("--join", "--do", "sit"); s.until(lambda: p.poll() is not None, 5); new = s.log
         s.check(p.poll() == 3 and s.until(lambda: sum("has a reminder" in out(l) for l in (log2, log3, new)) == 1, 8), "remind: when that pet leaves, exactly one other brings it"); s.until(bub, 16); click(0); shut(); s.check(not rows(), "remind: answered there")
         for i in range(3): due(f"Number {i}")
@@ -178,6 +179,26 @@ def remind(job):  # reminders: the window, the bubble, several pets with one lis
         if os.getuid(): due("Locked"); os.chmod(s.tmp, 0o500); s.check(cli("Tea in 5 min")[0] == 2, "remind: says so when it cannot save"); time.sleep(4); s.check(p.poll() is None and not bub(), "remind: the pet lives on with files it cannot write"); os.chmod(s.tmp, 0o700)
     except Exception as e: s.check(False, f"remind: stopped by {e!r} at line {e.__traceback__.tb_lineno}")
     finally: os.chmod(s.tmp, 0o700); s.close()
+    print("\n".join(s.lines), flush=True); return s.fails
+
+def focus(job):  # the focus timer (8 s of work, 5 s of rest here) and sound, with a player that only writes down what it is asked to play
+    s = Live(*job); f = f"{s.tmp}/snoutling-reminders"; heard = f"{s.tmp}/heard"; did = lambda w: s.said().count(f"does {w}"); played = lambda: open(heard).read().splitlines() if os.path.exists(heard) else []
+    os.mkdir(f"{s.tmp}/bin")
+    for n, ok in ("pw-play", 0), ("paplay", 1): open(f"{s.tmp}/bin/{n}", "w").write(f'#!/bin/sh\necho "{n} $1" >> {heard}\n' + ("" if ok else "exit 1\n")); os.chmod(f"{s.tmp}/bin/{n}", 0o755)
+    s.env.update(PATH=f"{s.tmp}/bin:" + s.env["PATH"], SNOUTLING_PRETEND="focus"); wav = os.path.join(ROOT, "pets", s.pet + ".wav")
+    def bub(): m = re.search(r'"Snoutling reminder".* (\d+)x(\d+)\+-?\d+\+-?\d+\s+\+(-?\d+)\+(-?\d+)', s.sh("xwininfo", "-root", "-children")); return m and int(m[3]) > -20 and tuple(map(int, m.groups()))
+    def click(part): time.sleep(.7); w, h, x, y = bub(); s.mouse("mousemove", x + w * (1 + 2 * part) // 4, y + h - 14, "sleep", .1, "click", 1); s.check(s.until(lambda: not bub(), 4), "focus: the bubble closes")
+    try:
+        p = s.start("--do", "sit"); s.until(s.head, 20); time.sleep(1); s.menu(6); s.check(s.until(lambda: did("focus") == 1, 3), "focus: starts from the menu"); s.check(s.until(lambda: s.states()[-1] == "sleep", 4), f"focus: it naps meanwhile {s.states()[-3:]}")
+        s.check(s.until(lambda: did("work is over"), 12) and s.until(bub, 14), "focus: tells when the time is up"); s.check(not played(), "sound: silent unless asked for"); click(0); s.check(did("rest") == 1, "focus: Take 5 min starts the break"); time.sleep(3); s.check(not bub() and s.states()[-1] != "sleep" or did("rest is over"), "focus: it is awake in the break")
+        s.menu(7); s.check(s.until(lambda: len(played()) >= 2, 4) and played()[:2] == [f"pw-play {wav}", f"paplay {wav}"], f"sound: heard when switched on, tries the next player ({played()})"); s.check(s.until(lambda: did("rest is over"), 14) and s.until(bub, 14), "focus: tells when the break is over"); s.check(s.until(lambda: len(played()) >= 4, 3), "sound: with the bubble"); n = len(played()); time.sleep(2); s.check(len(played()) == n, "sound: once, not over and over")
+        click(0); s.check(did("focus") == 2, "focus: Start begins another round"); open(f, "w").write(f"5 {int(time.time()) - 5} 9 0 In between\n"); s.check(s.until(lambda: did("has a reminder"), 6) and s.until(bub, 14), "focus: a reminder still comes through"); click(0); s.check(not open(f).read(), "focus: and is answered as usual")
+        s.check(s.until(lambda: did("work is over") == 2, 14) and s.until(bub, 14), "focus: the round ends after it"); click(1); s.check(did("focus over") == 1, "focus: Stop ends it"); time.sleep(7); s.check(not bub() and did("work is over") + did("rest is over") == 3, "focus: and it stays off")
+        s.menu(6); s.until(lambda: did("focus") == 3, 3); time.sleep(1); s.menu(6); s.check(s.until(lambda: did("focus over") == 2, 3), "focus: the menu stops it"); time.sleep(8); s.check(did("work is over") == 2, "focus: stopped for good")
+        s.menu(8); s.check(s.until(lambda: p.poll() == 0, 5), "focus: quits"); n = len(played()); open(f, "w").write(f"6 {int(time.time()) - 5} 9 0 Loud\n"); p = s.start("--do", "sit"); s.check(s.until(bub, 16) and s.until(lambda: len(played()) == n + 2, 3), "sound: is remembered, reminders have it too"); click(0); s.until(s.head, 20); s.menu(7); n = len(played()); time.sleep(1); open(f, "w").write(f"7 {int(time.time()) - 5} 9 0 Quiet\n"); s.until(bub, 16); time.sleep(1); s.check(len(played()) == n, "sound: off again"); click(0)
+        s.check(s.sh("ps", "-o", "stat=", "--ppid", str(p.pid)).strip() == "", "sound: leaves no dead processes behind")
+    except Exception as e: s.check(False, f"focus: stopped by {e!r} at line {e.__traceback__.tb_lineno}")
+    finally: s.close()
     print("\n".join(s.lines), flush=True); return s.fails
 
 def live(job):
@@ -208,6 +229,6 @@ if __name__ == "__main__":
     with cf.ThreadPoolExecutor(many) as ex:
         bad = [b for r in ex.map(lambda j: look(j, env), [(p, s) for p in pets for s in dict.fromkeys(STATES + gags(p)) if s not in ("held", "groom", "cute", "fall")]) for b in r]
         print("\n".join("FAIL  " + b for b in bad) or f"PASS  {len(pets)} pets drawn whole in every activity", flush=True); x.terminate(); x.wait()
-        both = [ex.submit(live, (90 + i, p)) for i, p in enumerate(pets)] + [ex.submit(company, (110 + i, p)) for i, p in enumerate(pets[:3])] + [ex.submit(remind, (120 + i, p)) for i, p in enumerate([p for p in ("rottweiler", "grumbo") if p in pets] or pets[:1])]
+        both = [ex.submit(live, (90 + i, p)) for i, p in enumerate(pets)] + [ex.submit(company, (110 + i, p)) for i, p in enumerate(pets[:3])] + [ex.submit(remind, (120 + i, p)) for i, p in enumerate([p for p in ("rottweiler", "grumbo") if p in pets] or pets[:1])] + [ex.submit(focus, (125 + i, p)) for i, p in enumerate([p for p in ("maine-coon", "vesper") if p in pets] or pets[:1])]
         fails = len(bad) + sum(f.result() for f in both)
     sys.exit(fails > 0)

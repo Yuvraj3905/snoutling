@@ -7,6 +7,7 @@
 #endif
 #include <windows.h>
 #include <windowsx.h>
+#include <mmsystem.h>
 #include <shellapi.h>
 #include <dwmapi.h>
 #undef near

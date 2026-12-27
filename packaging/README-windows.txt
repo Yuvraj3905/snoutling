@@ -12,7 +12,8 @@ Use
   behind the ^ arrow; drag it out to keep it in view. Click the paw to show or
   hide the pet, choose another one, start it with Windows, or quit.
   Tap the pet, double-tap it, drag it, or right-click it. "Reminders..." in that
-  menu lets a pet remind you: type "Call mom at 5 pm".
+  menu lets a pet remind you: type "Call mom at 5 pm". The menu
+  also has a focus timer and sound, which is off at first.
 
 Needs Windows 10 or 11 (64-bit) and a graphics driver with OpenGL 3.3.
 

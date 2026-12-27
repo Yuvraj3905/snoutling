@@ -13,7 +13,7 @@ def outside(v):  # build once, then run this same file inside
     b = sp.run(["docker", "build", "-q", "-t", f"snoutling-gnome:{v}", "--build-arg", f"V={v}", "-"], input=IMAGE, text=True, capture_output=True)
     if b.returncode: return f"FAIL  Fedora {v}: no image: {b.stderr[-300:]}\n"
     out = f"{ROOT}/dist/extension-{v}"; os.makedirs(out, exist_ok=True)
-    try: r = sp.run(["docker", "run", "--rm", "-v", f"{ROOT}:/src:ro", "-v", f"{out}:/out", f"snoutling-gnome:{v}", "python3", "/src/tests/extension.py", "--inside"], text=True, capture_output=True, timeout=280)
+    try: r = sp.run(["docker", "run", "--rm", "--cpu-shares", "128", "-v", f"{ROOT}:/src:ro", "-v", f"{out}:/out", f"snoutling-gnome:{v}", "python3", "/src/tests/extension.py", "--inside"], text=True, capture_output=True, timeout=280)
     except sp.TimeoutExpired as e: return f"FAIL  Fedora {v}: took too long\n{(e.stdout or b'').decode()}"
     return r.stdout + (f"FAIL  Fedora {v}: {r.stderr[-600:]}\n" if r.returncode and "FAIL" not in r.stdout else "")
 
@@ -96,7 +96,7 @@ class Shell:
     def said(s, what): return open("/tmp/shell.log").read().count(what + "\n")
     def body(s): x, y, w, h = s.box(); return x + w / 2, y + h * .62
     def x(s, *a): return sp.run(a, env=s.xenv, capture_output=True, text=True).stdout
-    def popup(s): return re.search(r"0x\w+.* 184x218\+-?\d+\+-?\d+\s+\+(-?\d+)\+(-?\d+)", s.x("xwininfo", "-root", "-children"))
+    def popup(s): return re.search(r"0x\w+.* 184x278\+-?\d+\+-?\d+\s+\+(-?\d+)\+(-?\d+)", s.x("xwininfo", "-root", "-children"))
     def rightclick(s):  # it may walk away while being aimed at
         for _ in range(5):
             s.js("Main.overview.visible && Main.overview.hide(), 1"); s.still(); s.mouse(s.body(), "3+", "3-"); m = s.until(s.popup, 1)
@@ -159,7 +159,7 @@ class Shell:
         b = s.until(lambda: (lambda v: v and v[0] > -20 and v)(there("Snoutling reminder")), 16); time.sleep(.7); s.shot("reminder"); b = there("Snoutling reminder"); s.check(b and b[0] >= 0 and b[1] >= 0, f"a reminder shows its bubble ({b})")
         if b: s.mouse((b[0] + b[2] / 4, b[1] + b[3] - 14), "1+", "1-")
         s.check(s.until(lambda: not there("Snoutling reminder") and not open(rem).read().strip(), 4), "Done closes it and clears the reminder"); time.sleep(1.5); s.still()
-        s.pick(6); s.check(s.until(lambda: not s.running() and s.off(), 4), "menu: quit switches the pet off"); s.check(s.until(lambda: s.js("global.pet.stateObj._timer") is None, 2), "nothing keeps polling while no pet is out")
+        s.pick(8); s.check(s.until(lambda: not s.running() and s.off(), 4), "menu: quit switches the pet off"); s.check(s.until(lambda: s.js("global.pet.stateObj._timer") is None, 2), "nothing keeps polling while no pet is out")
         n = s.said("mates 1"); s.toggle(); s.tick("maine-coon"); s.check(s.until(lambda: s.said("mates 1") >= n + 2, 15) and len(s.running()) == 2, f"two real pets see each other ({s.running()})"); time.sleep(2); s.shot("two")
         print("INFO ", s.version, "shell time per update:", s.js("(() => { const t = imports.gi.GLib.get_monotonic_time(); for (let i = 0; i < 500; i++) global.pet.stateObj._feed(); return (imports.gi.GLib.get_monotonic_time() - t) / 500; })()"), "microseconds, with", s.js("global.get_window_actors().length"), "windows")
         os.kill(s.pid("maine-coon"), 9); s.check(s.until(lambda: s.running() == ["rottweiler"], 4), "survives a pet that dies"); time.sleep(.5)

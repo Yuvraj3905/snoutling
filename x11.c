@@ -207,9 +207,17 @@ static int menu(int x, int y) {  // tiny modal popup; returns the chosen row or 
 }
 
 // ---- reminders: the bubble next to the pet, and the window to add and remove them
+static int apart(void) {  // 1 in a new process of its own
+    signal(SIGCHLD, SIG_IGN); if (fork()) return 0;
+    signal(SIGCHLD, SIG_DFL); int n = open("/dev/null", O_RDWR); if (n >= 0) dup2(n, 0);  // not the pipe the GNOME extension writes to
+    return 1;
+}
+static void play_sound(const char *path) {  // with whichever player there is
+    if (!apart()) return;
+    dup2(0, 1); dup2(0, 2); execl("/bin/sh", "sh", "-c", "pw-play \"$1\" || paplay \"$1\" || aplay -q \"$1\"", "sh", path, (char *)0); _exit(1);
+}
 static void open_reminders(void) {
-    signal(SIGCHLD, SIG_IGN); if (fork()) return;
-    int n = open("/dev/null", O_RDWR); if (n >= 0) dup2(n, 0);  // not the pipe the GNOME extension writes to
+    if (!apart()) return;
     execl("/proc/self/exe", "snoutling", "--remind", (char *)0); _exit(1);
 }
 typedef struct { Drawable on; XftDraw *dr; XftFont *f; GC gc; Visual *v; Colormap cm; float k; } Pen;
@@ -227,7 +235,7 @@ static void box(const Pen *p, unsigned rgb, int x, int y, int w, int h) { XSetFo
 static int next_char(const char *s, int i) { do i++; while ((s[i] & 0xc0) == 0x80); return i; }
 
 static Window bub; static int bub_w, bub_h, bub_split;
-static void bubble(const char *text, int x, int y) {  // x, y: the middle of its lower edge
+static void bubble(const char *text, const char *yes, const char *no, int x, int y) {  // x, y: the middle of its lower edge
     static int ox, oy; if (!text) { if (bub) XDestroyWindow(X, bub), XFlush(X); bub = 0; return; }
     if (!bub) {
         Pen p = pen(root); float k = p.k; int pad = 14 * k, room = 230 * k, lh = p.f ? p.f->height + 2 : 16, from[12], len[12], n = 0, len_all = strlen(text), w = 190 * k;
@@ -240,7 +248,7 @@ static void bubble(const char *text, int x, int y) {  // x, y: the middle of its
         Pixmap px = XCreatePixmap(X, root, w, h, DefaultDepth(X, DefaultScreen(X))), sh = XCreatePixmap(X, root, w, h, 1); p = pen(px);
         box(&p, 0x8a4b22, 0, 0, w, h); box(&p, 0xfffdf8, 2, 2, w - 4, h - 4); for (int i = 0; i < n; i++) ink(&p, 0x26262a, pad, pad + i * lh + lh / 2, text + from[i], len[i]);
         box(&p, 0x8a4b22, 0, h - bh, w / 2, bh); box(&p, 0xe9dfd3, w / 2, h - bh, w - w / 2 - 2, bh - 2);
-        ink(&p, 0xffffff, (w / 2 - wide(&p, "Done", 4)) / 2, h - bh / 2, "Done", 4); ink(&p, 0x26262a, w / 2 + (w / 2 - wide(&p, "In 10 min", 9)) / 2, h - bh / 2, "In 10 min", 9); pen_off(&p);
+        ink(&p, 0xffffff, (w / 2 - wide(&p, yes, strlen(yes))) / 2, h - bh / 2, yes, strlen(yes)); ink(&p, 0x26262a, w / 2 + (w / 2 - wide(&p, no, strlen(no))) / 2, h - bh / 2, no, strlen(no)); pen_off(&p);
         GC g = XCreateGC(X, sh, 0, 0); XSetForeground(X, g, 0); XFillRectangle(X, sh, g, 0, 0, w, h); XSetForeground(X, g, 1);
         XFillRectangle(X, sh, g, r, 0, w - 2 * r, h); XFillRectangle(X, sh, g, 0, r, w, h - 2 * r); for (int i = 0; i < 4; i++) XFillArc(X, sh, g, i & 1 ? w - 2 * r - 1 : 0, i & 2 ? h - 2 * r - 1 : 0, 2 * r, 2 * r, 0, 360 * 64);
         XSetWindowAttributes at = {.override_redirect = 1, .background_pixmap = px, .event_mask = ButtonPressMask};

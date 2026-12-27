@@ -11,6 +11,7 @@ Realistic pets that live on your Windows or Linux desktop. They wander about, cl
 - **They feel what your computer feels:** they pant and sweat when the processor is busy, get sleepy when the battery is low, and perk up when you plug it in.
 - **They look after you:** if you like, your pet comes over and stretches when it is time for a break.
 - **They remind you:** "Call mom at 5 pm", and at 5 your pet runs over and tells you.
+- **They keep you focused:** start the timer and your pet naps for 25 minutes, then wakes you for a break.
 - **Light:** one small native program, no browser or Electron. About 45 MB of memory and 3% of one CPU core per pet on the author's laptop.
 - **Private:** no network access, no accounts, no tracking.
 
@@ -58,17 +59,21 @@ On Windows, with [MinGW-w64](https://www.mingw-w64.org/) (for example from MSYS2
 | Tap the body | A random trick. Dogs: jump, paw (not the dachshund), bow, spin, shake, sit. Cat: jump, stretch, groom, sit, stand up and paw the air. Wolf: jump, bow, shake, sit, howl. Snow leopard: jump, stretch, sit, pounce. Jaguar: jump, stretch, sit, roll over. Otter: jump, stretch, spin, sit, roll onto its back. Grumbo and Yuvraj: one of their gags. Vesper: a power |
 | Double-tap | Dogs and jaguar: roll over for a belly rub. Otter: lies on its back with its paws on its chest. Cat: stands up and paws the air. Wolf: howls. Snow leopard: pounces. Grumbo, Yuvraj and Vesper: the big show |
 | Drag, then let go | Gets picked up, then falls or is thrown. Drop it on a window and it stays there. Grumbo lands on his face, Yuvraj and Vesper like superheroes |
-| Right-click | Menu: follow cursor, stay, sleep, a trick, break reminders, your reminders, and quit (Linux) or hide (Windows) |
+| Right-click | Menu: follow cursor, stay, sleep, a trick, break reminders, your reminders, focus timer, sound, and quit (Linux) or hide (Windows) |
 
 Two pets that meet may sniff each other, play tag or nap side by side.
 
 **Break reminders** are off until you pick "Remind me of breaks" in a pet's menu. After 50 minutes of work that pet comes to your pointer and stretches, with a cup in a thought bubble.
 Five minutes without moving the pointer count as a break. It goes by the pointer only, so long stretches of pure typing look like a break too.
 
+**Focus timer:** pick "Focus for 25 minutes" and the pet takes a nap while you work. When the time is up it comes to you: **Take 5 min** starts a break, after which it asks whether you are ready for another round. The menu shows how long is left.
+
+**Sound** is off until you pick "Turn sound on". Then the pet barks, meows, howls or plays a few notes when it brings a reminder, a break or the end of a focus round, and stays quiet otherwise.
+
 **Reminders:** pick "Reminders..." in a pet's menu and type what and when, in English: `Call mom at 5 pm`, `Tea in 20 min`, `Gym tomorrow at 7`, `Drink water every hour`, `Water the plants every day at 8 am`. The line below shows how it was understood before you add it.
 When it is time, a pet comes over with the text in a bubble. Click **Done**, or **In 10 min** to hear it again later. If you do nothing, it tries again in about 10 minutes. Whatever came due while the pets were off, or behind a full-screen app, is told once they are back.
 From a terminal: `./rottie --remind Tea in 20 min` (Windows: `snoutling.exe --remind Tea in 20 min`). Up to 100 reminders are kept, as plain text, only on your computer: `~/.config/snoutling-reminders`, or `%APPDATA%\Snoutling\reminders.txt`.
-It makes no sound and needs a pet on the screen, so use a real alarm for medicine and anything else you must not miss.
+It needs a pet on the screen, so use a real alarm for medicine and anything else you must not miss.
 
 Gags for `--do`: Grumbo has `show drum dance guitar flex burp toot scratch sneeze trip pick`, Yuvraj has `show swipe dodge type dance guitar glitch tangle chai`, Vesper has `show fire storm frost warp echo shield meteor spear fly`; all three also have `wake` and `land`.
 
@@ -173,6 +178,20 @@ A paw in the top bar shows whether they are out; it is dimmed while they are off
 On Wayland, start pets with this switch: it tells them where the pointer and your windows are, which Wayland hides from them.
 
 Tested on every version from 46 to 51 with `tests/extension.py` (needs Docker).
+
+## Sounds
+
+`pets/NAME.wav` is what a pet says; put a WAV file there for your own pet. `sounds.py` makes the included ones from free recordings:
+
+| Pets | Recording |
+|---|---|
+| Rottweiler, dachshund | [Dog barking](https://opengameart.org/content/dog-barking-mono), CC0 |
+| Golden retriever | [Dog sounds](https://opengameart.org/content/dog-sounds), CC0 |
+| Maine Coon | [Meow of a Siamese cat](https://commons.wikimedia.org/wiki/File:Meow_of_a_Siamese_cat_-_freemaster2.wav), CC0 |
+| Arctic wolf | [Wolf howls](https://commons.wikimedia.org/wiki/File:Wolf_howls.ogg), public domain |
+| Snow leopard, jaguar | A [cat](https://freesound.org/people/craigsmith/sounds/437970/) and a [tiger](https://freesound.org/people/craigsmith/sounds/437978/), CC0 |
+| River otter | [National Park Service](https://www.nps.gov/subjects/sound/sounds-otter.htm), public domain |
+| Vesper, Grumbo, Yuvraj | Computed by `sounds.py` |
 
 ## License
 

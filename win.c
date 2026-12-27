@@ -155,7 +155,7 @@ static void read_mates(void) {
 
 // ---- reminders: the bubble next to the pet, and the window to add and remove them
 static HFONT ui_font(void) { static HFONT f; if (!f) f = CreateFontW(-(int)(15 * screen_scale()), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI"); return f; }
-static HWND bub; static wchar_t bub_text[200]; static int bub_w, bub_h, bub_bar;
+static HWND bub; static wchar_t bub_text[200], bub_yes[40], bub_no[40]; static int bub_w, bub_h, bub_bar;
 static LRESULT CALLBACK bubproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
     if (msg == WM_LBUTTONUP) { if (GET_Y_LPARAM(lp) >= bub_h - bub_bar) answered(GET_X_LPARAM(lp) < bub_w / 2); return 0; }
@@ -163,15 +163,16 @@ static LRESULT CALLBACK bubproc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     PAINTSTRUCT ps; HDC dc = BeginPaint(w, &ps); int pad = 14 * screen_scale(), y = bub_h - bub_bar; HBRUSH brown = CreateSolidBrush(RGB(138, 75, 34)), light = CreateSolidBrush(RGB(255, 253, 248)), tan = CreateSolidBrush(RGB(233, 223, 211));
     RECT all = {0, 0, bub_w, bub_h}, in = {2, 2, bub_w - 2, y}, t = {pad, pad, bub_w - pad, y}, a = {0, y, bub_w / 2, bub_h}, b = {bub_w / 2, y, bub_w - 2, bub_h - 2};
     FillRect(dc, &all, brown); FillRect(dc, &in, light); FillRect(dc, &b, tan); SelectObject(dc, ui_font()); SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, RGB(38, 38, 42)); DrawTextW(dc, bub_text, -1, &t, DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL); DrawTextW(dc, L"In 10 min", -1, &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    SetTextColor(dc, RGB(255, 255, 255)); DrawTextW(dc, L"Done", -1, &a, DT_CENTER | DT_VCENTER | DT_SINGLELINE); DeleteObject(brown); DeleteObject(light); DeleteObject(tan); EndPaint(w, &ps); return 0;
+    SetTextColor(dc, RGB(38, 38, 42)); DrawTextW(dc, bub_text, -1, &t, DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL); DrawTextW(dc, bub_no, -1, &b, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    SetTextColor(dc, RGB(255, 255, 255)); DrawTextW(dc, bub_yes, -1, &a, DT_CENTER | DT_VCENTER | DT_SINGLELINE); DeleteObject(brown); DeleteObject(light); DeleteObject(tan); EndPaint(w, &ps); return 0;
 }
-static void bubble(const char *text, int x, int y) {  // x, y: the middle of its lower edge
+static void play_sound(const char *path) { wchar_t w[4300]; widen(path, w, 4300); PlaySoundW(w, 0, SND_FILENAME | SND_ASYNC | SND_NODEFAULT); }
+static void bubble(const char *text, const char *yes, const char *no, int x, int y) {  // x, y: the middle of its lower edge
     static int ox, oy; if (!text) { if (bub) DestroyWindow(bub); bub = 0; return; }
     int first = !bub;
     if (first) {
         static int known; HINSTANCE in = GetModuleHandleW(0); if (!known) { WNDCLASSW c = {.lpfnWndProc = bubproc, .hInstance = in, .lpszClassName = CLASS L"Bubble", .hCursor = LoadCursorW(0, (LPCWSTR)IDC_HAND)}; RegisterClassW(&c); known = 1; }
-        float k = screen_scale(); int pad = 14 * k; widen(text, bub_text, 200); RECT r = {0, 0, 230 * k, 0}; HDC dc = GetDC(0); HGDIOBJ was = SelectObject(dc, ui_font());
+        float k = screen_scale(); int pad = 14 * k; widen(text, bub_text, 200); widen(yes, bub_yes, 40); widen(no, bub_no, 40); RECT r = {0, 0, 230 * k, 0}; HDC dc = GetDC(0); HGDIOBJ was = SelectObject(dc, ui_font());
         DrawTextW(dc, bub_text, -1, &r, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX | DT_EDITCONTROL); SelectObject(dc, was); ReleaseDC(0, dc);
         bub_bar = 34 * k; bub_w = fmaxf(r.right + 2 * pad, 190 * k); bub_h = r.bottom + pad + pad / 2 + bub_bar;
         bub = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, CLASS L"Bubble", L"Snoutling reminder", WS_POPUP, 0, 0, bub_w, bub_h, 0, 0, in, 0); if (!bub) return;
