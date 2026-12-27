@@ -8,12 +8,12 @@ DOG = "https://opengameart.org/sites/default/files/dog_barking_mono.wav"  # CC0,
 DOGS = "https://opengameart.org/sites/default/files/dog.7z"  # CC0, opengameart.org/content/dog-sounds
 WOLF = "https://upload.wikimedia.org/wikipedia/commons/8/87/Wolf_howls.ogg"  # public domain, commons.wikimedia.org/wiki/File:Wolf_howls.ogg
 CAT = "https://upload.wikimedia.org/wikipedia/commons/8/81/Meow_of_a_Siamese_cat_-_freemaster2.wav"  # CC0, commons.wikimedia.org/wiki/File:Meow_of_a_Siamese_cat_-_freemaster2.wav
-YOWL = "https://cdn.freesound.org/previews/437/437970_2524442-hq.mp3"  # CC0, freesound.org/people/craigsmith/sounds/437970
+DANE = "https://cdn.freesound.org/previews/729/729597_15845711-hq.mp3"  # CC0, freesound.org/people/minniemighty/sounds/729597
 TIGER = "https://cdn.freesound.org/previews/437/437978_2524442-hq.mp3"  # CC0, freesound.org/people/craigsmith/sounds/437978
 OTTER = "https://www.nps.gov/nps-audiovideo/audiovideo/99323aab-cdd5-432a-bd33-08e8826b41de.mp3"  # public domain, National Park Service, nps.gov/subjects/sound/sounds-otter.htm
 CLIPS = {  # source, pieces in seconds, speed (higher is a smaller animal), lowest frequency kept
-    "rottweiler": (DOG, [(0, .5), (.5, 1.05)], .82, 60), "dachshund": (DOG, [(0, .32), (.5, .82), (1.66, 2.04)], 1.45, 150), "golden-retriever": (DOGS, [(8.72, 9.6)], 1, 90),
-    "arctic-wolf": (WOLF, [(8.3, 12.2)], 1, 250), "maine-coon": (CAT, [(.12, 1.12)], .92, 150), "snow-leopard": (YOWL, [(13.0, 15.2)], .85, 200), "jaguar": (TIGER, [(46.2, 49.0)], .9, 60),
+    "rottweiler": (DANE, [(3.75, 5.35)], .86, 50), "dachshund": (DOG, [(0, .32), (.5, .82), (1.66, 2.04)], 1.45, 150), "golden-retriever": (DOGS, [(8.72, 9.6)], 1, 90),
+    "arctic-wolf": (WOLF, [(8.3, 12.2)], 1, 250), "maine-coon": (CAT, [(.12, 1.12)], .92, 150), "snow-leopard": (TIGER, [(28.3, 29.75)], 1.12, 70), "jaguar": (TIGER, [(46.2, 49.0)], .9, 60),
     "river-otter": (OTTER, [(2.15, 2.5), (4.85, 5.2), (6.9, 7.25)], 1, 700)}
 
 def load(url, cache={}):
@@ -41,5 +41,5 @@ MADE = {"vesper": lambda: mix(1.9, *[(.09 * i, bell(h)) for i, h in enumerate((6
         "grumbo": lambda: mix(1.2, (0, drum(150)), (.16, drum(110)), (.34, drum(75, .5)), (.34, snare()), (.34, snare(.8) * .5))}
 
 for name in sys.argv[1:] or [*CLIPS, *MADE]:
-    y = fade(cut(*CLIPS[name]) if name in CLIPS else MADE[name](), RATE); y *= min(.5 / abs(y).max(), .09 / np.sqrt((y ** 2).mean())); out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pets", name + ".wav")
+    y = fade(cut(*CLIPS[name]) if name in CLIPS else MADE[name](), RATE); bold = 1.6 if name == "rottweiler" else 1; y *= bold * min(.5 / abs(y).max(), .09 / np.sqrt((y ** 2).mean())); out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pets", name + ".wav")
     sf.write(out, y, RATE, subtype="PCM_16"); print(f"{name}: {len(y) / RATE:.2f} s, {os.path.getsize(out)} bytes, loudness {np.sqrt((y ** 2).mean()):.3f}")

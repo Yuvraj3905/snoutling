@@ -185,11 +185,13 @@ Tested on every version from 46 to 51 with `tests/extension.py` (needs Docker).
 
 | Pets | Recording |
 |---|---|
-| Rottweiler, dachshund | [Dog barking](https://opengameart.org/content/dog-barking-mono), CC0 |
+| Rottweiler | [Great Dane on duty](https://freesound.org/people/minniemighty/sounds/729597/), CC0 |
+| Dachshund | [Dog barking](https://opengameart.org/content/dog-barking-mono), CC0 |
 | Golden retriever | [Dog sounds](https://opengameart.org/content/dog-sounds), CC0 |
 | Maine Coon | [Meow of a Siamese cat](https://commons.wikimedia.org/wiki/File:Meow_of_a_Siamese_cat_-_freemaster2.wav), CC0 |
 | Arctic wolf | [Wolf howls](https://commons.wikimedia.org/wiki/File:Wolf_howls.ogg), public domain |
-| Snow leopard, jaguar | A [cat](https://freesound.org/people/craigsmith/sounds/437970/) and a [tiger](https://freesound.org/people/craigsmith/sounds/437978/), CC0 |
+| Snow leopard | [Growls and snarls](https://freesound.org/people/craigsmith/sounds/437979/), CC0 |
+| Jaguar | [Tiger](https://freesound.org/people/craigsmith/sounds/437978/), CC0 |
 | River otter | [National Park Service](https://www.nps.gov/subjects/sound/sounds-otter.htm), public domain |
 | Vesper, Grumbo, Yuvraj | Computed by `sounds.py` |
 
