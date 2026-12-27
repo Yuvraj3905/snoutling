@@ -190,8 +190,7 @@ Tested on every version from 46 to 51 with `tests/extension.py` (needs Docker).
 | Golden retriever | [Dog sounds](https://opengameart.org/content/dog-sounds), CC0 |
 | Maine Coon | [Meow of a Siamese cat](https://commons.wikimedia.org/wiki/File:Meow_of_a_Siamese_cat_-_freemaster2.wav), CC0 |
 | Arctic wolf | [Wolf howls](https://commons.wikimedia.org/wiki/File:Wolf_howls.ogg), public domain |
-| Snow leopard | [Growls and snarls](https://freesound.org/people/craigsmith/sounds/437979/), CC0 |
-| Jaguar | [Tiger](https://freesound.org/people/craigsmith/sounds/437978/), CC0 |
+| Snow leopard, jaguar | [Tiger](https://freesound.org/people/craigsmith/sounds/437978/), CC0 |
 | River otter | [National Park Service](https://www.nps.gov/subjects/sound/sounds-otter.htm), public domain |
 | Vesper, Grumbo, Yuvraj | Computed by `sounds.py` |
 
