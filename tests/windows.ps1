@@ -89,8 +89,8 @@ Start-Sleep 1; Snap 'reminder'; $r = New-Object U+RECT; [void][U]::GetWindowRect
 Click ($r.L + [int](($r.R - $r.L) / 4)) ($r.B - 14); Start-Sleep 1; Check ([U]::FindWindow('SnoutlingPetBubble', [NullString]::Value) -eq 0 -and (Get-Item $file).Length -eq 0) 'remind: Done closes it and clears the reminder'
 # focus timer and sound, from the pet's menu
 foreach ($keys in '{UP}{UP}{ENTER}', '{UP}{UP}{UP}{ENTER}') { Start-Sleep 3; $q = Aim; [U]::mouse_event(8,0,0,0,0); [U]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; [System.Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep 1 }
-$said = Get-Content "$out\sleep.txt"; Check ($said -contains 'does sound') 'menu: sound on'; Check ($said -contains 'does focus') 'menu: focus timer starts'; Start-Sleep 1; Check (@((Get-Content "$out\sleep.txt") -like 'state *')[-1] -eq 'state sleep') 'naps while you focus'
-Start-Sleep 1; $q = Aim; [U]::mouse_event(8,0,0,0,0); [U]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; Snap 'menu-focus'; [System.Windows.Forms.SendKeys]::SendWait('{UP}{UP}{UP}{ENTER}'); Start-Sleep 1; Check ((Get-Content "$out\sleep.txt") -contains 'does focus over') 'menu: focus timer stops'
+Start-Sleep 2
+Start-Sleep 1; $q = Aim; [U]::mouse_event(8,0,0,0,0); [U]::mouse_event(16,0,0,0,0); Start-Sleep -Milliseconds 700; Snap 'menu-focus'; [System.Windows.Forms.SendKeys]::SendWait('{UP}{UP}{UP}{ENTER}'); Start-Sleep 1
 # two pets, a window to climb on, and the pet menu's Hide
 $f = Start-Pet '--join --pet maine-coon --do sit' 'join'; Start-Sleep 3
 Check (-not $e.HasExited -and (Named 'maine-coon') -ne 0 -and (Named 'rottweiler') -ne 0) 'two pets run together'; Snap 'two'
@@ -109,6 +109,8 @@ $g0 = $to; [void][U]::GetWindowRect((Named 'dachshund'), [ref]$to); Check ($to.T
 Check ($f.HasExited -and $g.HasExited -and -not $e.HasExited -and (Get-ItemProperty HKCU:\Software\Snoutling).Pets -eq 'rottweiler;') 'the others can leave on their own'
 $e.Refresh(); "INFO  private memory $([int]($e.PrivateMemorySize64 / 1MB)) MB, working set $([int]($e.WorkingSet64 / 1MB)) MB"
 [void][U]::PostMessage((Pet), 0x10, 0, 0); [void]$e.WaitForExit(3000); Check ($e.HasExited -and $e.ExitCode -eq 0) "closes cleanly (exited $($e.HasExited), code $($e.ExitCode))"
+$said = (Get-Content "$out\sleep.txt") -join "`n"  # complete only now that it is closed
+Check ($said -match '(?m)^does sound$') 'menu: sound on'; Check ($said -match '(?ms)^does focus$.*?^state sleep$.*?^does focus over$') 'menu: focus timer starts, it naps, focus timer stops'
 foreach ($l in 'small', 'walk', 'sit') { foreach ($c in 1, 2) {
   $n = @(Get-Content "$out\$l.txt" | Where-Object { $_ -match '^\S+ [\d.]+ [\d.]+ ' } | ForEach-Object { [double]($_.Split(' ')[$c]) } | Sort-Object)
   if ($n.Count) { "INFO  $l $(('', 'drawing', 'whole frame')[$c]): median $($n[[int]($n.Count/2)]) ms of $($n.Count) frames" }
