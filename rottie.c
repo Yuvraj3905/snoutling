@@ -1283,7 +1283,7 @@ int main(int argc, char **argv) {
         describe(&r, time(0), when, sizeof when); printf("%s: %s\n", when, r.text); return 0;
     }
     if (test) { selftest(named ? petname : 0); return 0; }  // every pet, or the one named
-    chatty = getenv("SNOUTLING_LOG") != 0;
+    chatty = getenv("SNOUTLING_LOG") != 0; if (chatty) setvbuf(stderr, 0, _IONBF, 0);
     const char *bad = load_named(petname);
     if (bad) { char m[200]; snprintf(m, sizeof m, "pet '%.60s': %s", petname, bad); complain(m); return 1; }
     int clip = doing ? gag_named(doing) : -1; if (clip < G_FALL || clip == G_PET) clip = -1;  // the others are ordinary activities
@@ -1302,7 +1302,7 @@ int main(int argc, char **argv) {
     if (pretend && !strcmp(pretend, "busy")) act_hot = 1, heat = 1, feel(1, 0);
     if (pretend && !strcmp(pretend, "low")) act_weak = 1;
     if (pretend && !strcmp(pretend, "unheard")) patience = 14;
-    if (pretend && !strcmp(pretend, "focus")) work_for = 8, rest_for = 5;
+    if (pretend && !strcmp(pretend, "focus")) work_for = 8, rest_for = 15;
     if (pretend && !strcmp(pretend, "break")) { worked = 6; if (shot) d.stay = d.nudge = 1, go(IDLE, .1f); }  // seconds
     if (shot) return save_shot(shot, at);
     if (join && !drop_in) { float lo, hi; bounds(&lo, &hi); d.x = frand(lo, hi); d.y = floor_at(d.x); }  // not on top of the others

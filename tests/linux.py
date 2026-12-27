@@ -181,7 +181,7 @@ def remind(job):  # reminders: the window, the bubble, several pets with one lis
     finally: os.chmod(s.tmp, 0o700); s.close()
     print("\n".join(s.lines), flush=True); return s.fails
 
-def focus(job):  # the focus timer (8 s of work, 5 s of rest here) and sound, with a player that only writes down what it is asked to play
+def focus(job):  # the focus timer (8 s of work, 15 s of rest here) and sound, with a player that only writes down what it is asked to play
     s = Live(*job); f = f"{s.tmp}/snoutling-reminders"; heard = f"{s.tmp}/heard"; did = lambda w: s.said().count(f"does {w}"); played = lambda: open(heard).read().splitlines() if os.path.exists(heard) else []
     os.mkdir(f"{s.tmp}/bin")
     for n, ok in ("pw-play", 0), ("paplay", 1): open(f"{s.tmp}/bin/{n}", "w").write(f'#!/bin/sh\necho "{n} $1" >> {heard}\n' + ("" if ok else "exit 1\n")); os.chmod(f"{s.tmp}/bin/{n}", 0o755)
@@ -191,7 +191,7 @@ def focus(job):  # the focus timer (8 s of work, 5 s of rest here) and sound, wi
     try:
         p = s.start("--do", "sit"); s.until(s.head, 20); time.sleep(1); s.menu(6); s.check(s.until(lambda: did("focus") == 1, 3), "focus: starts from the menu"); s.check(s.until(lambda: s.states()[-1] == "sleep", 4), f"focus: it naps meanwhile {s.states()[-3:]}")
         s.check(s.until(lambda: did("work is over"), 12) and s.until(bub, 14), "focus: tells when the time is up"); s.check(not played(), "sound: silent unless asked for"); click(0); s.check(did("rest") == 1, "focus: Take 5 min starts the break"); time.sleep(3); s.check(not bub() and s.states()[-1] != "sleep" or did("rest is over"), "focus: it is awake in the break")
-        s.menu(7); s.check(s.until(lambda: len(played()) >= 2, 4) and played()[:2] == [f"pw-play {wav}", f"paplay {wav}"], f"sound: heard when switched on, tries the next player ({played()})"); s.check(s.until(lambda: did("rest is over"), 14) and s.until(bub, 14), "focus: tells when the break is over"); s.check(s.until(lambda: len(played()) >= 4, 3), "sound: with the bubble"); n = len(played()); time.sleep(2); s.check(len(played()) == n, "sound: once, not over and over")
+        s.menu(7); s.check(s.until(lambda: len(played()) >= 2, 4) and played()[:2] == [f"pw-play {wav}", f"paplay {wav}"], f"sound: heard when switched on, tries the next player ({played()})"); s.check(s.until(lambda: did("rest is over"), 25) and s.until(bub, 14), "focus: tells when the break is over"); s.check(s.until(lambda: len(played()) >= 4, 3), "sound: with the bubble"); n = len(played()); time.sleep(2); s.check(len(played()) == n, "sound: once, not over and over")
         click(0); s.check(did("focus") == 2, "focus: Start begins another round"); open(f, "w").write(f"5 {int(time.time()) - 5} 9 0 In between\n"); s.check(s.until(lambda: did("has a reminder"), 6) and s.until(bub, 14), "focus: a reminder still comes through"); click(0); s.check(not open(f).read(), "focus: and is answered as usual")
         s.check(s.until(lambda: did("work is over") == 2, 14) and s.until(bub, 14), "focus: the round ends after it"); click(1); s.check(did("focus over") == 1, "focus: Stop ends it"); time.sleep(7); s.check(not bub() and did("work is over") + did("rest is over") == 3, "focus: and it stays off")
         s.menu(6); s.until(lambda: did("focus") == 3, 3); time.sleep(1); s.menu(6); s.check(s.until(lambda: did("focus over") == 2, 3), "focus: the menu stops it"); time.sleep(8); s.check(did("work is over") == 2, "focus: stopped for good")
