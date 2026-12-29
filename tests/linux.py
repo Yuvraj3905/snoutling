@@ -10,7 +10,7 @@ def gags(pet):  # the clips of a two-legged pet, from the last block of its file
     b = open(f"{ROOT}/pets/{pet}.pet", "rb").read(); k = b.rfind(b"GAGS")
     return [b[k + 12 + 48 * i:][:16].split(b"\0")[0].decode() for i in range(int.from_bytes(b[k + 4:k + 8], "little"))] if k > 0 else []
 
-def screen(n):  # -noreset: otherwise it turns programs away for a moment whenever the last one leaves
+def screen(n, SW=SW, SH=SH):  # -noreset: otherwise it turns programs away for a moment whenever the last one leaves
     if not shutil.which("Xvfb") and not os.environ.get("WATCH"): sys.exit("install xvfb for a hidden screen, or set WATCH=1 to test in Xephyr windows on yours")
     srv = ["Xvfb", f":{n}", "-screen", "0", f"{SW}x{SH}x24", "-noreset"] if not os.environ.get("WATCH") else ["Xephyr", f":{n}", "-screen", f"{SW}x{SH}", "-no-host-grab"]
     x, env = sp.Popen(srv, stdout=sp.DEVNULL, stderr=sp.DEVNULL), dict(os.environ, DISPLAY=f":{n}")
@@ -20,9 +20,9 @@ def screen(n):  # -noreset: otherwise it turns programs away for a moment whenev
     x.kill(); sys.exit(f"no private screen :{n}")
 
 class Live:
-    def __init__(s, n, pet):
+    def __init__(s, n, pet, *size):
         s.pet, s.fails, s.lines, s.kids, s.tmp = pet, 0, [], [], tempfile.mkdtemp()
-        s.x, s.env = screen(n); s.env.update(SNOUTLING_LOG="1", XDG_CONFIG_HOME=s.tmp); s.log = open(f"{s.tmp}/none.txt", "w+")
+        s.x, s.env = screen(n, *size); s.env.update(SNOUTLING_LOG="1", XDG_CONFIG_HOME=s.tmp); s.log = open(f"{s.tmp}/none.txt", "w+")
     def sh(s, *a): return sp.run(a, env=s.env, capture_output=True, text=True, timeout=20).stdout
     def until(s, f, t=5):
         end = time.time() + t
@@ -203,6 +203,25 @@ def focus(job):  # the focus timer (8 s of work, 15 s of rest here) and sound, w
     finally: s.close()
     print("\n".join(s.lines), flush=True); return s.fails
 
+def screens(job):  # two screens side by side: a monitor and a taller laptop screen; the monitor is unplugged and comes back
+    s = Live(*job, 3840, 1200); f = f"{s.tmp}/snoutling-reminders"; monitor = lambda on: s.sh("xprop", "-root", "-f", "_GTK_WORKAREAS_D0", "32c", "-set", "_GTK_WORKAREAS_D0", ("0, 0, 1920, 1080, " if on else "") + "1920, 0, 1920, 1200")  # as GNOME tells it
+    monitor(1); mid = lambda: s.box()[0] + s.box()[2] // 2; feet = lambda: s.box()[1] + s.box()[3] - 16
+    def inside(r, what):  # wholly on one of the two
+        ok = r and any(r[0] >= x and r[0] + r[2] <= x + w and r[1] >= 0 and r[1] + r[3] <= h for x, w, h in ((0, 1920, 1080), (1920, 1920, 1200))); s.check(ok, f"screens: {what} is whole on one screen ({r})")
+    def bub(): m = re.search(r'"Snoutling reminder".* (\d+)x(\d+)\+-?\d+\+-?\d+\s+\+(-?\d+)\+(-?\d+)', s.sh("xwininfo", "-root", "-children")); return m and int(m[3]) > -20 and (int(m[3]), int(m[4]), int(m[1]), int(m[2]))
+    def drag(to): x, y = s.spot(); s.mouse("mousemove", x, y, "mousedown", 1); [s.mouse("mousemove", x + (to - x) * k // 12, y - 25 * min(k, 6)) for k in range(1, 13)]; time.sleep(.5); s.mouse("mouseup", 1)
+    try:
+        s.sh("xdotool", "mousemove", "300", "300"); p = s.start("--do", "sit"); s.until(s.head, 20); time.sleep(1); s.menu(0)
+        for to, floor, name in ((3500, 1200, "to the laptop"), (400, 1080, "to the monitor"), (3000, 1200, "and back")):
+            s.sh("xdotool", "mousemove", str(to), "300"); s.check(s.until(lambda: abs(mid() - to) < 330, 45), f"screens: follows {name} ({mid()}, pointer {to})"); time.sleep(1); s.check(s.until(lambda: abs(feet() - floor) <= 8, 5), f"screens: stands on the floor there ({feet()} of {floor})")
+        s.sh("xdotool", "mousemove", "1700", "300"); s.until(lambda: abs(mid() - 1700) < 330, 45); time.sleep(1); s.menu(1); time.sleep(1); drag(1880); s.until(lambda: abs(feet() - 1080) <= 8 or abs(feet() - 1200) <= 8, 8); time.sleep(1); inside(s.rightclick(), "the menu at the border"); s.sh("xdotool", "mousemove", "300", "100"); time.sleep(3)
+        open(f, "w").write(f"5 {int(time.time()) - 5} 9 0 A reminder told right where the two screens meet, long enough for two lines\n"); s.until(bub, 16); time.sleep(1); inside(bub(), "the bubble at the border")
+        x, y, w, h = bub(); s.mouse("mousemove", x + w // 4, y + h - 14, "sleep", .1, "click", 1); s.check(s.until(lambda: not bub(), 4), "screens: and can be answered"); drag(900); s.check(s.until(lambda: mid() < 1700 and abs(feet() - 1080) <= 8, 10), f"screens: carried to the monitor ({mid()}, {feet()})")
+        monitor(0); s.check(s.until(lambda: mid() >= 1920 and abs(feet() - 1200) <= 8, 12), f"screens: the monitor is unplugged, it comes to the laptop ({mid()}, {feet()})"); s.check(p.poll() is None, "screens: and lives on"); monitor(1); time.sleep(2); s.menu(1); s.menu(0); s.sh("xdotool", "mousemove", "500", "300"); s.check(s.until(lambda: abs(mid() - 500) < 330, 45), f"screens: plugged in again, it can go there ({mid()})")
+    except Exception as e: s.check(False, f"screens: stopped by {e!r} at line {e.__traceback__.tb_lineno}")
+    finally: s.close()
+    print("\n".join(s.lines), flush=True); return s.fails
+
 def live(job):
     s = Live(*job)
     try: s.run()
@@ -231,6 +250,6 @@ if __name__ == "__main__":
     with cf.ThreadPoolExecutor(many) as ex:
         bad = [b for r in ex.map(lambda j: look(j, env), [(p, s) for p in pets for s in dict.fromkeys(STATES + gags(p)) if s not in ("held", "groom", "cute", "fall")]) for b in r]
         print("\n".join("FAIL  " + b for b in bad) or f"PASS  {len(pets)} pets drawn whole in every activity", flush=True); x.terminate(); x.wait()
-        both = [ex.submit(live, (90 + i, p)) for i, p in enumerate(pets)] + [ex.submit(company, (110 + i, p)) for i, p in enumerate(pets[:3])] + [ex.submit(remind, (120 + i, p)) for i, p in enumerate([p for p in ("rottweiler", "grumbo") if p in pets] or pets[:1])] + [ex.submit(focus, (125 + i, p)) for i, p in enumerate([p for p in ("maine-coon", "vesper") if p in pets] or pets[:1])]
+        both = [ex.submit(live, (90 + i, p)) for i, p in enumerate(pets)] + [ex.submit(company, (110 + i, p)) for i, p in enumerate(pets[:3])] + [ex.submit(remind, (120 + i, p)) for i, p in enumerate([p for p in ("rottweiler", "grumbo") if p in pets] or pets[:1])] + [ex.submit(focus, (125 + i, p)) for i, p in enumerate([p for p in ("maine-coon", "vesper") if p in pets] or pets[:1])] + [ex.submit(screens, (128, pets[0]))]
         fails = len(bad) + sum(f.result() for f in both)
     sys.exit(fails > 0)

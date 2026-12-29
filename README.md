@@ -70,7 +70,7 @@ Five minutes without moving the pointer count as a break. It goes by the pointer
 
 **Sound** is off until you pick "Turn sound on". Then the pet barks, meows, howls or plays a few notes when it brings a reminder, a break or the end of a focus round, and stays quiet otherwise.
 
-**Reminders:** pick "Reminders..." in a pet's menu and type what and when, in English: `Call mom at 5 pm`, `Tea in 20 min`, `Gym tomorrow at 7`, `Drink water every hour`, `Water the plants every day at 8 am`. The line below shows how it was understood before you add it.
+**Reminders:** pick "Reminders..." in a pet's menu and type what and when, in English: `Call mom at 5 pm`, `Tea in 20 min`, `Gym tomorrow at 7`, `Dentist on Friday at 3:30 pm`, `Rent on Jan 5`, `Drink water every hour`, `Gym every Monday at 7`, `Bins every 2 weeks`. Without a time it means 9 am. The line below shows how it was understood before you add it.
 When it is time, a pet comes over with the text in a bubble. Click **Done**, or **In 10 min** to hear it again later. If you do nothing, it tries again in about 10 minutes. Whatever came due while the pets were off, or behind a full-screen app, is told once they are back.
 From a terminal: `./rottie --remind Tea in 20 min` (Windows: `snoutling.exe --remind Tea in 20 min`). Up to 100 reminders are kept, as plain text, only on your computer: `~/.config/snoutling-reminders`, or `%APPDATA%\Snoutling\reminders.txt`.
 It needs a pet on the screen, so use a real alarm for medicine and anything else you must not miss.
