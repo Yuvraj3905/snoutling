@@ -75,7 +75,7 @@ When it is time, a pet comes over with the text in a bubble. Click **Done**, or 
 From a terminal: `./rottie --remind Tea in 20 min` (Windows: `snoutling.exe --remind Tea in 20 min`). Up to 100 reminders are kept, as plain text, only on your computer: `~/.config/snoutling-reminders`, or `%APPDATA%\Snoutling\reminders.txt`.
 It needs a pet on the screen, so use a real alarm for medicine and anything else you must not miss.
 
-Gags for `--do`: Grumbo has `show drum dance guitar flex burp toot scratch sneeze trip pick`, Yuvraj has `show swipe dodge type dance guitar glitch tangle chai`, Vesper has `show fire storm frost warp echo shield meteor spear fly`; all three also have `wake` and `land`.
+Gags for `--do`: Grumbo has `show drum dance guitar flex burp toot scratch sneeze trip pick`, Yuvraj has `show swipe dodge type dance guitar glitch tangle cross chai`, Vesper has `show fire storm frost warp echo shield meteor spear fly`; all three also have `wake` and `land`.
 
 Options: `--join` (run next to the other pets), `--size 300` (height in pixels, default 230), `--do sleep` (start with an activity).
 

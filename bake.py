@@ -262,11 +262,12 @@ def texels(tris3, tris2, S):
         pts.append(tri3[0] + u[ok][:, None] * (tri3[1] - tri3[0]) + v[ok][:, None] * (tri3[2] - tri3[0])); dst.append(np.c_[yy[ok], xx[ok]])
     return np.concatenate(pts), np.concatenate(dst)
 
-def write(name, pet, V, N, U, F, w, J, clips, col, nrm, parent=PARENT, extra=b""):
+def write(name, pet, V, N, U, F, w, J, clips, col, nrm, parent=PARENT, extra=b"", thin=None):
     top, qw = pack_weights(w); assert len(V) < 65536
     vert = np.zeros(len(V), [("p", "<f4", 3), ("n", "i1", 4), ("uv", "<f4", 2), ("j", "u1", 4), ("w", "u1", 4)])
     vert["p"], vert["uv"], vert["j"], vert["w"] = V, U, top, qw
     vert["n"][:, :3] = np.round(N / np.linalg.norm(N, axis=1, keepdims=True) * 127)
+    if thin is not None: vert["n"][:, 3] = 127 * thin  # wires and frames: they do not swell with the breath
     table = lambda names, d: np.array([d.get(k, 0) for k in names], "<f4").tobytes()
     assert not set(pet["traits"]) ^ set(TRAITS) and not set(pet["wander"]) - set(STATES) and not set(pet["tricks"]) - set(STATES)
     body = table(TRAITS, pet["traits"]) + table(STATES, pet["wander"]) + table(STATES, pet["tricks"])

@@ -13,38 +13,47 @@ for s in (1, -1): J += [(.09 * s, -.20, 0), (.10 * s, -.49, .015), (.11 * s, -.7
 J = np.array(J + [(0, .685, .17)])
 HANG = np.array([.30, -.225, .05])
 B.OJ, B.OPARENT, B.HANG = J, PARENT, HANG  # the ogre's posing code, on this skeleton
-EYE = np.array([.066, .572, .150])
+EYE = np.array([.064, .574, .148])
+HEAD = .88  # the head is sculpted large, for detail, and shrunk about the neck at the end
+def shrink(p, k=1.): return np.asarray(p, float) + (np.asarray(p, float) - J[5]) * (HEAD - 1) * k
 
 # ---------------------------------------------------------------- body
 def mouth(p):  # signed angle below the smile line, degrees, hinged at the jaw joint
     return np.degrees(np.arctan2(J[JAW][1] + 3.8 * p[:, 0] ** 2 - p[:, 1], np.maximum(p[:, 2] - .02, .02))) - 13
+def lock(pts, r0, r1, k=.042):  # a wavy strand of hair through these points, thinner towards the end
+    pts = np.array(pts, float); u = np.linspace(0, len(pts) - 1, 3 * len(pts)); C = np.stack([np.interp(u, range(len(pts)), pts[:, i]) for i in range(3)], 1); C[1:-1] = (C[:-2] + 2 * C[1:-1] + C[2:]) / 4; rad = np.linspace(r0, r1, len(C))
+    return [(HAIR if a[2] > 0 and a[1] > .70 else 5, "hair", cap(a, b, ra, rb), k) for a, b, ra, rb in zip(C, C[1:], rad, rad[1:])]
 def parts():
-    P = [(0, "jeans", ell((0, -.20, -.005), (.155, .10, .115)), .03), (0, "jacket", ell((0, -.125, 0), (.180, .062, .130)), .02), (1, "jacket", ell((0, -.02, 0), (.168, .16, .118)), .05), (2, "jacket", ell((0, .135, -.01), (.200, .155, .122)), .05),
-         (3, "skin", cap((0, .20, -.01), (0, .40, .01), .074, .076), .02), (2, "jacket", ell((0, .272, -.030), (.112, .042, .092)), .012),
-         (5, "skin", ell((0, .565, .015), (.180, .215, .185)), .03), (5, "skin", ell((0, .465, .045), (.142, .125, .148)), .04),
-         (5, "skin", ell((0, .533, .200), (.030, .032, .040)), .018), (5, "skin", cap((0, .60, .180), (0, .54, .205), .016, .022), .02), (5, "skin", ell((.024, .524, .192), (.018, .016, .022)), .012), (5, "skin", ell((-.024, .524, .192), (.018, .016, .022)), .012),
-         (5, "beard", cap((.0, .497, .194), (.066, .482, .168), .017, .012), .012), (5, "beard", cap((.0, .497, .194), (-.066, .482, .168), .017, .012), .012), (JAW, "beard", ell((0, .400, .110), (.092, .062, .092)), .04),
+    P = [(0, "cargo", ell((0, -.20, -.005), (.155, .10, .115)), .03), (0, "jacket", ell((0, -.125, 0), (.180, .062, .130)), .02), (1, "jacket", ell((0, -.02, 0), (.162, .16, .114)), .05), (2, "jacket", ell((0, .135, -.01), (.210, .155, .122)), .05),
+         (3, "skin", cap((0, .20, -.01), (0, .40, .01), .074, .076), .02),
+         (5, "skin", ell((0, .565, .015), (.166, .215, .182)), .03), (5, "skin", ell((0, .462, .045), (.126, .128, .146)), .04),
+         (5, "skin", ell((0, .531, .202), (.026, .027, .038)), .018), (5, "skin", cap((0, .612, .176), (0, .540, .208), .015, .020), .02), (5, "skin", ell((.024, .524, .192), (.018, .016, .022)), .012), (5, "skin", ell((-.024, .524, .192), (.018, .016, .022)), .012),
+         (5, "beard", cap((.0, .497, .194), (.070, .478, .162), .019, .013), .012), (5, "beard", cap((.0, .497, .194), (-.070, .478, .162), .019, .013), .012), (JAW, "beard", ell((0, .392, .112), (.080, .066, .090)), .04),
          (5, "teeth", ell((0, .478, .136), (.078, .024, .052)), .002),
-         (5, "hair", ell((0, .645, -.055), (.208, .185, .178)), .02), (5, "hair", ell((0, .53, -.10), (.150, .13, .10)), .03)]
+         (5, "hair", ell((0, .645, -.055), (.186, .178, .172)), .02), (5, "hair", ell((0, .53, -.10), (.140, .14, .095)), .03)]
     for s, a, l, e in ((1, 11, 19, 6), (-1, 15, 23, 7)):
         m = lambda x, y, z: (x * s, y, z)
-        P += [(5, "eye", ell(EYE * (s, 1, 1), (.047, .042, .052)), .004), (BROW, "hair", ell(m(.068, .690, .168), (.052, .012, .020), (0, 16 * s, -7 * s)), .006), (e, "skin", ell(m(.188, .555, -.005), (.022, .048, .034), (0, 20 * s, 0)), .012),
-              (2, "jacket", ell(m(.072, .245, .092), (.038, .062, .017), (-20, 22 * s, -24 * s)), .008),
+        P += [(5, "eye", ell(EYE * (s, 1, 1), (.041, .033, .049)), .004), (BROW, "hair", ell(m(.066, .690, .166), (.054, .0145, .020), (0, 16 * s, -4 * s)), .006), (e, "skin", ell(m(.176, .555, -.005), (.022, .048, .034), (0, 20 * s, 0)), .012),
+              (l, "cargo", ell(m(.176, -.425, -.005), (.024, .068, .056), (0, 0, 3 * s)), .008),
               (a, "jacket", cap(J[a], J[a + 1], .066, .054), .035), (a + 1, "jacket", cap(J[a + 1], J[a + 2] * (.98, 1, 1), .054, .048), .02), (a + 1, "jacket", ell(J[a + 2] * (.97, .9, 1), (.054, .030, .052), (0, 0, 39 * s)), .008),
               (a + 2, "skin", ell(m(.532, -.190, .005), (.054, .046, .030), (0, 0, -50 * s)), .015), (a + 2, "skin", cap(m(.505, -.165, .022), m(.500, -.220, .062), .018, .015), .012),
-              (l, "jeans", cap(J[l], J[l + 1], .088, .068), .03), (l + 1, "jeans", cap(J[l + 1], J[l + 2], .068, .062), .02), (l + 1, "jeans", ell(m(.110, -.745, -.005), (.070, .026, .070)), .01),
-              (l + 2, "shoe", ell(m(.117, -.815, .025), (.060, .047, .098)), .02), (l + 3, "shoe", ell(m(.122, -.826, .105), (.057, .036, .062)), .03),
-              (5, "hair", ell(m(.172, .640, .035), (.036, .075, .060), (0, 0, 8 * s)), .02), (5, "hair", ell(m(.165, .535, -.075), (.046, .085, .060), (0, 0, -12 * s)), .02)]
+              (l, "cargo", cap(J[l], J[l + 1], .090, .073), .03), (l + 1, "cargo", cap(J[l + 1], J[l + 2], .073, .067), .02), (l + 1, "cargo", ell(m(.110, -.745, -.005), (.074, .028, .074)), .01),
+              (l + 2, "shoe", ell(m(.117, -.815, .025), (.060, .047, .098)), .02), (l + 3, "shoe", ell(m(.122, -.826, .105), (.057, .036, .062)), .03)]
         for z, x, y in ((-.026, .600, -.285), (-.004, .612, -.292), (.018, .610, -.288), (.038, .596, -.276)): P.append((a + 3, "skin", cap(m(.548, -.212, .005 + (z - .005) * .8), m(x, y, z), .0165, .0135), .005))
-    # swept-back waves, parted on their right
-    for x, y, z, rx, ry, rz, yaw, roll in ((-.135, .775, .075, .060, .042, .085, -20, 30), (-.060, .815, .098, .066, .046, .085, -8, 14), (.030, .832, .100, .070, .050, .085, 10, -6), (.115, .800, .085, .066, .046, .085, 24, -28), (.168, .735, .050, .042, .055, .075, 20, -12),
-                                           (-.170, .720, .035, .040, .052, .070, -18, 12), (-.090, .825, -.010, .080, .045, .090, 0, 18), (.070, .838, -.010, .085, .045, .090, 0, -14)):
-        P.append((HAIR if z > 0 else 5, "hair", ell((x, y, z), (rx, ry, rz), (-24, yaw, roll)), .030))
+        # long waves from the parting, over the ears and behind them down to the collar, where they turn out
+        P += lock([m(.02, .800, .118), m(.090, .842, .122), m(.158, .795, .098), m(.186, .722, .040), m(.194, .650, -.045), m(.200, .560, -.075), m(.176, .475, -.080), m(.200, .400, -.070), m(.222, .385, -.062)], .042, .012)
+        P += lock([m(.02, .835, .050), m(.100, .852, .040), m(.168, .790, .000), m(.194, .700, -.060), m(.196, .600, -.115), m(.166, .500, -.128), m(.176, .400, -.128), m(.200, .362, -.126)], .048, .014)
+        P += lock([m(.02, .840, -.040), m(.095, .832, -.075), m(.150, .755, -.130), m(.158, .650, -.172), m(.138, .545, -.178), m(.108, .450, -.166), m(.112, .370, -.166), m(.130, .340, -.176)], .050, .015)
+    P += lock([(0, .800, -.130), (0, .700, -.195), (.01, .580, -.205), (-.01, .460, -.180), (.015, .365, -.178), (.03, .335, -.190)], .056, .018)
+    P += [(5, "hair", ell((0, .470, -.120), (.165, .105, .058)), .05)]
+    P += lock([(.03, .812, .120), (-.035, .822, .150), (-.095, .785, .152), (-.140, .725, .118), (-.160, .690, .075)], .025, .010, .03)  # the wave that falls over the forehead
+    a = np.radians(np.linspace(38, 322, 15)); rim = lambda y, k: np.stack([k * .104 * np.sin(a), y - .045 * np.maximum(np.cos(a), 0) ** 2, -.004 + k * .100 * np.cos(a)], 1)  # stand-up collar, open in front
+    for y, k in ((.268, 1.02), (.292, 1.0), (.316, 1.02)): C = rim(y, k); P += [(2, "collar", cap(u, v, .0165), .010) for u, v in zip(C, C[1:])]
     arc_ = lambda y, x: np.array((x, y, .232 - 1.9 * x * x)); xs = np.linspace(-.165, .165, 9); G = []
     for a, b in zip(xs, xs[1:]): G += [(GLASSES, "silver" if abs(a + b) > .07 else "black", cap(arc_(.648, a), arc_(.648, b), .021), .003), (GLASSES, "silver", cap(arc_(.628, a), arc_(.628, b), .015), .003)]
-    for a, b in zip(xs[1:-1], xs[2:-1]): G.append((GLASSES, "black", cap(arc_(.520 + 2 * max(0, abs(a) - .10), a), arc_(.520 + 2 * max(0, abs(b) - .10), b), .0085), .003))
+    for a, b in zip(xs[1:-1], xs[2:-1]): G.append((GLASSES, "black", cap(arc_(.520 + 2 * max(0, abs(a) - .10), a), arc_(.520 + 2 * max(0, abs(b) - .10), b), .0068), .003))
     for s in (1, -1):
-        G += [(GLASSES, "black", cap(arc_(.63, .128 * s), arc_(.53, .122 * s), .0085), .004)]
+        G += [(GLASSES, "black", cap(arc_(.63, .128 * s), arc_(.53, .122 * s), .0068), .004)]
         for y in (.650, .625): G += [(GLASSES, "silver", cap((.165 * s, y, .180), (.206 * s, y - .006, .080), .020), .012), (GLASSES, "silver", cap((.206 * s, y - .006, .080), (.212 * s, y - .025, -.04), .019, .012), .012)]
     return P, G
 def sculpt(ps, p, body):
@@ -68,6 +77,15 @@ def cable():
     F = np.array([t for i in range(len(C) - 1) for j in range(n) for q in [(i * n + j, i * n + (j + 1) % n, (i + 1) * n + j, (i + 1) * n + (j + 1) % n)] for t in ((q[0], q[2], q[1]), (q[1], q[2], q[3]))])
     if (np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]) * N[F].sum(1)).sum() < 0: F = F[:, ::-1]
     w = np.zeros((len(V), NB)); w[:, 5] = ease((V[:, 1] - .24) / .28); w[:, 2] = 1 - w[:, 5]; return V, F, N, w
+
+def kada(s, n=40, m=8):
+    """A steel bangle, loose on the wrist."""
+    ax = np.array((.64 * s, -.77, .09)); ax /= np.linalg.norm(ax); X = np.cross(ax, (0, 0, 1)); X /= np.linalg.norm(X); Y = np.cross(ax, X); c = np.array((.513 * s, -.168, .006))
+    a, b = np.meshgrid(np.arange(n) / n * 2 * np.pi, np.arange(m) / m * 2 * np.pi, indexing="ij"); a, b = a.ravel()[:, None], b.ravel()[:, None]; out = X * np.cos(a) + Y * np.sin(a)
+    N = out * np.cos(b) + ax * np.sin(b); V = c + out * .055 + N * .0068; at = lambda i, k: i % n * m + k % m
+    F = np.array([t for i in range(n) for k in range(m) for t in ((at(i, k), at(i + 1, k), at(i, k + 1)), (at(i, k + 1), at(i + 1, k), at(i + 1, k + 1)))])
+    if (np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]) * N[F].sum(1)).sum() < 0: F = F[:, ::-1]
+    w = np.zeros((len(V), NB)); w[:, 13 if s > 0 else 17] = 1; return V, F, N, w
 
 # ---------------------------------------------------------------- motion
 def hand(*k):  # hand(amount, place, amount, place, ...): each pulls the hand further from hanging
@@ -137,6 +155,9 @@ def tangle(t):  # versus the cable
 def chai(t):  # worth waiting for
     k = during(t, .1, 4.5, .35); s = during(t, 1.2, 2.2, .3) + during(t, 3.0, 3.9, .3); ah = during(t, 2.25, 2.95, .2) + during(t, 3.95, 4.7, .2)
     return pose(root=(0, -.014, 0), rot=(0, 0, 1.5 * k), chest=(-2 * s, 0, 0), head=(-9 * s - 5 * ah, 4 * k, 6 * ah), handR=hand(k, (.17, .13, .29), s, (.10, .335, .265)), elbowR=(1, -.6, 0), curlR=22 + 35 * k, handL=hand(.8 * k, (.19, -.10, .12)), eye=1.0 * s + .75 * ah, brow=.014 * s + .010 * ah, jaw=.42 - .30 * s + .25 * ah)
+def cross(t):  # fists crossed on his chest, chin up
+    k = during(t, .05, 3.7, .28); n = during(t, 1.6, 2.1, .18); s = wave(t, .5) * k
+    return pose(root=(0, -.014, 0), rot=(-2 * k, 0, 0), chest=(-4 * k, 0, 0), head=(-5 * k + 12 * n, 0, 3 * s), handL=hand(k, (-.085, .150, .235)), handR=hand(k, (-.085, .125, .275)), elbowL=(1, -.75, .1), elbowR=(1, -.75, .1), curlL=22 + 125 * k, curlR=22 + 125 * k, footL=(.035 * k, 0, 0), footR=(.035 * k, 0, 0), jaw=.42 + .12 * k, brow=.010 * n, gut=(4 * s, 0, 0))
 def show(t):  # boss fight nobody else can see
     g = during(t, .1, 5.0, .25); j1 = during(t, .8, 1.1, .1); j2 = during(t, 1.25, 1.55, .1); u = during(t, 2.0, 2.5, .13); dk = during(t, 2.7, 3.3, .15); ch = during(t, 3.4, 4.6, .3); bl = during(t, 4.55, 5.6, .12); v = during(t, 6.0, 8.6, .3); b = wave(t, 2.5) * g * (1 - ch); tr = wave(t, 11) * ch; hop = abs(wave(t, .8)) * v
     gl, gr = (.12, .30, .24), (.13, .24, .20); fist = 60 * g * (1 - ch)
@@ -144,7 +165,7 @@ def show(t):  # boss fight nobody else can see
         handL=hand(g, gl, j2, (.06, .24, .45), ch, (.10, .02, .22), bl, (.09, .22, .44), v, (.41, .56, .04)), handR=hand(g, gr, j1, (.06, .24, .45), u, (.10, .62, .16), ch, (.13, .07, .10), bl, (.09, .16, .44), v, (.41, .56 - .5 * during(t, 7.2, 8.6, .3), .04 + .06 * during(t, 7.2, 8.6, .3))), elbowL=SIDE, elbowR=SIDE, wristL=(-70 * bl, 0, 0), wristR=(-70 * bl, 0, 0), curlL=22 + fist - 20 * bl + 50 * v, curlR=22 + fist - 20 * bl + 50 * v,
         air=u, footL=(.04 * g + .03 * bl, 0, .13 * g * (1 - u) + .04 * bl), footR=(.04 * g + .03 * bl, 0, -.12 * g * (1 - u) - .04 * bl), fpR=16 * g, fpL=20 * u, jaw=.10 * g + .42 * (1 - g) + .9 * (j1 + j2 + u) * .7 + .95 * bl + .4 * v, brow=-.010 * g * (1 - bl) + .015 * v, eye=.30 * ch, gut=(12 * b - 24 * bl + 12 * wave(t, 1.6) * v, 0, 0), hat=(0, .012 * u, 0))
 
-CROWN, LENS, FRONT, HANDR, FEET = (5, (0, .90, .02)), (GLASSES, (.13, .655, .235)), lambda x, y, z=.52: (2, (x, y, z)), (17, (-.555, -.21, .06)), (0, (0, -.84, .05))
+CROWN, LENS, FRONT, HANDR, FEET = (5, tuple(shrink((0, .90, .02)))), (GLASSES, tuple(shrink((.13, .655, .235)))), lambda x, y, z=.52: (2, (x, y, z)), (17, (-.555, -.21, .06)), (0, (0, -.84, .05))
 GAGS = dict(
     idle=(idle, 4, 1, 26, 0, 0, []), sit=(sit, 4, 1, 34, 0, 0, []), sleep=(sleep, 5, 1, 34, 0, 0, cues(ZED, CROWN, .6, 1.5, 2.4, 3.3)), held=(held, 1.6, 1, 58, 0, 0, cues(DROP, CROWN, .5, .6)), fall=(fall, 1, 1, 34, 0, 0, []),
     land=(land, 2.4, 0, 44, 0, 0, cues(DUST, (0, (0, -.42, .05)), *every(.02, .16, .02)) + cues(GLINT, LENS, .7)),
@@ -154,14 +175,15 @@ GAGS = dict(
     dodge=(dodge, 5.8, 0, 66, 1, 1, cues(POW, (0, (0, .36, .55)), .55) + cues(GLINT, (0, (0, .62, .1)), 1.0) + cues(GLINT, (0, (0, .75, -.05)), 1.5) + cues(GLINT, (0, (0, .60, .2)), 2.0) + cues(DROP, CROWN, 4.4, 4.7)),
     type=(typing, 6, 0, 28, 1.2, 1.2, cues(HOLO, FRONT(0, .06, .46), .4, 1.8) + cues(HOLO, FRONT(.40, .30, .36), 1.0, 2.4) + cues(HOLO, FRONT(-.40, .30, .36), 1.5) + cues(HOLO, FRONT(0, .06, .46), 3.0) + cues(POW, FRONT(0, .06, .5), 4.1) + cues(STAR, CROWN, 4.4, 4.6, 4.8)),
     dance=(dance, 6, 0, 14, 1, 1, cues(NOTE, CROWN, *every(.3, 5.4, .45))), guitar=(guitar, 5.8, 0, 26, 1, 1, cues(NOTE, FRONT(.1, .05, .3), *every(.3, 5.2, .3))),
-    glitch=(glitch, 5, 0, 18, 1.2, .8, cues(HOLO, FRONT(-.30, .62, .30), .4) + cues(HOLO, FRONT(.36, .42, .30), .7) + cues(POW, (GLASSES, (-.23, .64, .08)), 1.62, 2.12, 2.65) + cues(GLINT, LENS, 3.3)),
+    glitch=(glitch, 5, 0, 18, 1.2, .8, cues(HOLO, FRONT(-.30, .62, .30), .4) + cues(HOLO, FRONT(.36, .42, .30), .7) + cues(POW, (GLASSES, tuple(shrink((-.23, .64, .08)))), 1.62, 2.12, 2.65) + cues(GLINT, LENS, 3.3)),
     tangle=(tangle, 5.8, 0, 18, 1.1, .6, cues(CABLE, (2, (0, .03, .16)), .65) + cues(DROP, CROWN, 1.5, 2.2, 2.9, 3.4) + cues(DUST, CROWN, 3.8, 3.83)),
+    cross=(cross, 4, 0, 20, 1.1, 1.1, cues(GLINT, LENS, 1.2, 2.3)),
     chai=(chai, 5, 0, 24, 1.3, .8, cues(CHAI, HANDR, .35) + cues(HEART, CROWN, 2.4, 4.1)))
 
 # ---------------------------------------------------------------- bake
-PERSON = dict(traits=dict(B.OGRE["traits"], walk_speed=2 * STRIDE / (STANCE * PACE), run_speed=2 * .26 / (.36 * .42), head_height=1.45, head_radius=.31, click_radius=.85, breath_y=.12, breath_z=.13, eye1_x=EYE[0], eye1_y=EYE[1], eye2_x=-EYE[0], eye2_y=EYE[1], eye_rx=.040, eye_ry=.034, eye_z=.165, nose_z=9, nose_y=9, lid_r=.28, lid_g=.135, lid_b=.075, strand=.10, sheen=.5),
+PERSON = dict(traits=dict(B.OGRE["traits"], walk_speed=2 * STRIDE / (STANCE * PACE), run_speed=2 * .26 / (.36 * .42), head_height=1.45, head_radius=.31, click_radius=.85, breath_y=.12, breath_z=.13, eye1_x=shrink(EYE)[0], eye1_y=shrink(EYE)[1], eye2_x=-shrink(EYE)[0], eye2_y=shrink(EYE)[1], eye_rx=.035 * HEAD, eye_ry=.027 * HEAD, eye_z=shrink((0, 0, .165))[2], nose_z=9, nose_y=9, lid_r=.36, lid_g=.185, lid_b=.115, strand=.10, sheen=.5),
               wander=dict(walk=.34, run=.04, idle=.16, sit=.08, sleep=.05, cute=.33), tricks=dict(cute=1), postures={})
-COLOUR = dict(skin=(196, 138, 102), jacket=(44, 46, 56), jeans=(52, 66, 98), shoe=(226, 226, 222), hair=(30, 24, 24), beard=(36, 28, 27), teeth=(244, 240, 230), eye=(196, 192, 186), silver=(176, 180, 188), black=(26, 27, 31))
+COLOUR = dict(skin=(213, 158, 124), jacket=(36, 37, 45), collar=(36, 37, 45), cargo=(98, 93, 77), shoe=(34, 40, 60), hair=(30, 24, 24), beard=(36, 28, 27), teeth=(244, 240, 230), eye=(196, 192, 186), silver=(176, 180, 188), black=(26, 27, 31))
 def cycles(nf=32):
     def cycle(fn, dur, speed): q, r, _ = zip(*(B.ogre_pose(fn(i / nf)) for i in range(nf))); return dur, speed, np.array(q), np.array(r)
     return dict(walk=cycle(walk, PACE, PERSON["traits"]["walk_speed"]), run=cycle(run, .42, PERSON["traits"]["run_speed"]))
@@ -177,32 +199,35 @@ def main():
             w[:, JAW] = np.where(keep, move * j, 0); w[:, 5] = np.where(keep, move * (1 - j), w[:, 5])
             for c in ("eye", "teeth"): on = near(c) & ((c == "eye") | (m < 2)); w[on] = 0; w[on, 5] = 1
         Vs.append(v); Fs.append(t + n); Ns.append(nrm); ws.append(w / w.sum(1, keepdims=True)); n += len(v)
-    v, t, nrm, w = cable(); starts = [0, len(Vs[0]), n]; Vs.append(v); Fs.append(t + n); Ns.append(nrm); ws.append(w)
+    starts = [0, len(Vs[0]), n]
+    for v, t, nrm, w in (cable(), kada(1), kada(-1)): Vs.append(v); Fs.append(t + n); Ns.append(nrm); ws.append(w); n += len(v)
     V, F, N, w = map(np.concatenate, (Vs, Fs, Ns, ws)); S = 1536; vm, F2, uv = B.unwrap(V, F, S); first = vm[F2[:, 0]]
     col, done = np.zeros((S, S, 3), "u1"), np.zeros((S, S), bool)
     for ps, sel in ((body, first < starts[1]), (glasses, (first >= starts[1]) & (first < starts[2])), (None, first >= starts[2])):
         p, dst = B.texels(V[vm][F2[sel]], uv[F2[sel]] * S, S); x, y, z = p.T; ax = abs(x)
-        if ps is None: c = np.tile((30., 31, 35), (len(p), 1))
+        if ps is None: c = np.where((ax > .4)[:, None], (196., 199, 205), (30., 31, 35))
         else:
             dist = np.stack([f(p) for _, _, f, _ in ps], 1); tone = np.array([COLOUR[c] for _, c, _, _ in ps], float); i = dist.argmin(1); kind = np.array([c for _, c, _, _ in ps])[i]; bone = np.array([b for b, *_ in ps])[i]
             k = np.exp(-(dist - dist.min(1, keepdims=True)) / .0018); c = (k @ tone) / k.sum(1, keepdims=True)
         if ps is body:
             face = (kind == "skin") & np.isin(bone, [5, JAW]); warm = np.exp(-((ax - .098) ** 2 + (y - .515) ** 2) / .0011) * (z > .05); c[face] = (c * (1 - .16 * warm[:, None]) + np.array((214, 104, 84)) * .16 * warm[:, None])[face]
-            line = .497 + 2.7 * x * x + .004 * np.sin(x * 160); b = ease((line - y) / .012) * (z > -.03) * (y > .345); b = np.maximum(b, ease((ax - .150) / .010) * (y < .63) * (z > -.02) * (z < .10)); b = np.where(np.isin(bone, [6, 7]) | (z > .186) & (y > .505), 0, b)[:, None]
+            line = .484 + 3.0 * x * x + .004 * np.sin(x * 160); rag = .006 * np.sin(z * 260 + y * 190); b = ease((line - y) / .016) * ease((z - .012 + rag) / .020) * (y > .345); b = np.maximum(b, ease((ax - .138) / .010) * (y < .63) * ease((z - .012 + rag) / .016) * ease((.066 + rag - z) / .016)); b = np.where(np.isin(bone, [6, 7]) | (z > .186) & (y > .505), 0, b)[:, None]
             grain = (1 + .10 * np.sin(x * 420 + y * 160) * np.sin(y * 330))[:, None]; hairy = (np.array(COLOUR["beard"]) * grain); c = np.where((face | (kind == "beard"))[:, None], c * (1 - b) + hairy * b, c)
             h_ = kind == "hair"; c[h_] *= (1 + .38 * np.sin(x * 150 + 22 * np.sin(z * 14 + y * 9)) * (.5 + .5 * np.sin(z * 40 + x * 30)))[h_][:, None]
             m = mouth(p); inside = (ax < .085) & (abs(m) < B.JAW_REST / 2 + .8) & (z > .08) & (y > .38) & (y < .56) & (dist.min(1) < -.004); c[inside] = (92, 26, 32); c[inside & (m > 4.5) & (ax < .05)] = (150, 62, 66)
             lip = (ax < .070) & (z > .12) & (m > B.JAW_REST / 2 + .3) & (m < B.JAW_REST / 2 + 2.6) & (y > .38) & ~inside; c[lip] = (140, 78, 68)
             white = (dist[:, [q for q, d in enumerate(ps) if d[1] == "teeth"][0]] < .004) & (z > .10) & (ax < .080) & (m < 1.5) & (m > -B.JAW_REST / 2 - .8); c[white] = COLOUR["teeth"]; c[white & (abs(np.sin(x * 230)) < .07)] = (206, 198, 186)
-            for s in (1, -1): e = (kind == "eye") & (x * s > 0); r = np.hypot(x - (EYE[0] - .004) * s, y - EYE[1]); c[e & (r < .0225)] = (62, 34, 20); c[e & (r < .011)] = (10, 8, 8)
-            coat = kind == "jacket"; vee = coat & np.isin(bone, [2, 3]) & (z > .03) & (ax < .012 + .30 * np.maximum(y - .10, 0)) & (dist[:, [q for q, d in enumerate(ps) if d[1] == "jacket" and d[0] == 2][-1]] > .002) & (dist[:, [q for q, d in enumerate(ps) if d[1] == "jacket" and d[0] == 2][-2]] > .002); c[vee] = (22, 22, 26); c[vee & (ax < .006) & (np.abs(np.sin(y * 48)) > .96)] = (150, 150, 156)
+            for s in (1, -1): e = (kind == "eye") & (x * s > 0); r = np.hypot(x - (EYE[0] - .004) * s, y - EYE[1]); c[e & (r < .0205)] = (58, 32, 20); c[e & (r < .011)] = (10, 8, 8)
+            coat = kind == "jacket"; vee = coat & np.isin(bone, [2, 3]) & (z > .03) & (ax < .012 + .30 * np.maximum(y - .10, 0)); c[vee] = (22, 22, 26); c[vee & (ax < .006) & (np.abs(np.sin(y * 48)) > .96)] = (150, 150, 156)
             zipper = coat & np.isin(bone, [0, 1, 2]) & (z > .05) & (y < .10); c[zipper & (ax < .0055)] = (150, 154, 162); c[zipper & (ax >= .0055) & (ax < .012)] = (26, 27, 33)
             pocket = coat & np.isin(bone, [0, 1]) & (z > .03) & (abs(y + .06 + .5 * (ax - .10)) < .004) & (ax > .07) & (ax < .135); c[pocket] = (120, 124, 132)
-            jean = kind == "jeans"; c[jean] *= (1 + .10 * np.sin(x * 500) * np.sin(y * 500) + .16 * ease(1 - abs(y + .42) / .16) * (z > .02))[jean][:, None]; c[jean & (y < -.752)] = (96, 112, 146)
-            shoe = kind == "shoe"; c[shoe & (y < -.842)] = (150, 152, 156); c[shoe & (abs(y + .838) < .004)] = (60, 62, 70); c[shoe & (abs(z - .035 - .5 * (y + .82)) < .010) & (y > -.834) & (ax > .15)] = (54, 116, 196); c[shoe & (z > .03) & (z < .085) & (np.abs(np.sin(z * 170)) > .8) & (y > -.80) & (abs(ax - .118) < .025)] = (90, 92, 100)
+            pants = kind == "cargo"; c[pants] *= (1 + .05 * np.sin(x * 420) * np.sin(y * 420) + .07 * np.sin(y * 60 + 9 * np.sin(x * 25 + z * 20)))[pants][:, None]; side = pants & (ax > .172)
+            c[side & (abs(y + .388) < .0045)] = (58, 55, 45); c[side & (y > -.384) & (y < -.362)] = (108, 103, 86); c[side & (abs(y + .374) < .005) & (abs(z + .005) < .006)] = (40, 38, 32); c[pants & (y < -.756)] = (74, 70, 58)
+            shoe = kind == "shoe"; c[shoe & (y < -.834)] = (236, 236, 232); c[shoe & (abs(y + .831) < .003)] = (18, 20, 30); c[shoe & (z > .03) & (z < .085) & (np.abs(np.sin(z * 170)) > .8) & (y > -.80) & (abs(ax - .118) < .025)] = (120, 128, 150)
         col[dst[:, 0], dst[:, 1]] = c.clip(0, 255); done[dst[:, 0], dst[:, 1]] = True
     col, = B.spread(~done, col)
-    B.write("yuvraj", PERSON, V[vm], N[vm], uv, F2, w[vm], J, cycles(), col, np.array([[[128, 128, 175]]], "u1"), PARENT, B.ogre_gags(GAGS))
+    top = [5, 6, 7, GLASSES, JAW, HAIR, BROW]; V = shrink(V, w[:, top].sum(1, keepdims=True)); K = J.copy(); K[top] = shrink(J[top])
+    B.write("yuvraj", PERSON, V[vm], N[vm], uv, F2, w[vm], K, cycles(), col, np.array([[[128, 128, 175]]], "u1"), PARENT, B.ogre_gags(GAGS), vm >= starts[1])
 def motion():  # swap the clips in the finished file, keeping the model
     f = B.HERE / "pets" / "yuvraj.pet"; b = f.read_bytes(); b = b[:b.rindex(b"GAGS")] + B.ogre_gags(GAGS)
     t = np.array([PERSON["traits"].get(k, 0) for k in B.TRAITS], "<f4").tobytes(); b = b[:48] + t + b[48 + len(t):]

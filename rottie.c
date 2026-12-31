@@ -233,14 +233,14 @@ static Pose solve(const float *p) {
 }
 
 // ---------------------------------------------------------------- renderer
-static const char *VS_DOG = "layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec2 uv; layout(location=3) in uvec4 j; layout(location=4) in vec4 w;\n"
+static const char *VS_DOG = "layout(location=0) in vec3 p; layout(location=1) in vec4 nt; layout(location=2) in vec2 uv; layout(location=3) in uvec4 j; layout(location=4) in vec4 w;\n"
 "uniform vec4 B[84]; uniform mat4 M, VP; uniform float breath; uniform vec2 lung; uniform float floor_;\n"
 "out vec3 wp, wn, rp; out vec2 tc;\n"
-"void main(){ vec4 r0=vec4(0),r1=vec4(0),r2=vec4(0);\n"
+"void main(){ vec3 n=nt.xyz; vec4 r0=vec4(0),r1=vec4(0),r2=vec4(0);\n"
 " for(int i=0;i<4;i++){ int k=int(j[i])*3; r0+=B[k]*w[i]; r1+=B[k+1]*w[i]; r2+=B[k+2]*w[i]; }\n"
 " vec3 q=p, a0=(p-vec3(0,lung))*vec3(1.,2.2,2.); float c=exp(-dot(a0,a0));\n"
-" q+=n*(breath*c); vec4 h=vec4(q,1);\n"
-" vec4 a=M*vec4(dot(r0,h),dot(r1,h),dot(r2,h),1); a.y=max(a.y,floor_); wp=a.xyz;\n"
+" q+=n*(breath*c*(1.-nt.w)); vec4 h=vec4(q,1);\n"
+" vec4 a=M*vec4(dot(r0,h),dot(r1,h),dot(r2,h),1); a.y=max(a.y,floor_); wp=a.xyz;\n"  // nt.w: 1 on wires and frames, which breathing would thin to nothing
 " wn=mat3(M)*vec3(dot(r0.xyz,n),dot(r1.xyz,n),dot(r2.xyz,n)); rp=p; tc=uv; gl_Position=VP*a; }\n";
 static const char *FS_DOG = "precision highp float; in vec3 wp, wn, rp; in vec2 tc; out vec4 o;\n"
 "uniform sampler2D col, nrm; uniform vec3 eye; uniform float blink, plain, strand, sheen; uniform vec4 eyes; uniform vec3 eyer, lidc; uniform vec2 nosep;\n"
@@ -380,7 +380,7 @@ static void gl_init(void) {
     glBindBuffer(GL_ARRAY_BUFFER, b[0]); glBufferData(GL_ARRAY_BUFFER, H0->nvert * 32, verts, GL_STATIC_DRAW);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, b[1]); glBufferData(GL_ELEMENT_ARRAY_BUFFER, H0->nidx * 2, idx, GL_STATIC_DRAW);
     for (int i = 0; i < 5; i++) glEnableVertexAttribArray(i);
-    glVertexAttribPointer(0, 3, GL_FLOAT, 0, 32, (void *)0); glVertexAttribPointer(1, 3, GL_BYTE, 1, 32, (void *)12);
+    glVertexAttribPointer(0, 3, GL_FLOAT, 0, 32, (void *)0); glVertexAttribPointer(1, 4, GL_BYTE, 1, 32, (void *)12);
     glVertexAttribPointer(2, 2, GL_FLOAT, 0, 32, (void *)16); glVertexAttribIPointer(3, 4, GL_UNSIGNED_BYTE, 32, (void *)24);
     glVertexAttribPointer(4, 4, GL_UNSIGNED_BYTE, 1, 32, (void *)28);
     static const float quad[] = {-1, -1, 1, -1, -1, 1, 1, 1};
