@@ -262,12 +262,12 @@ def texels(tris3, tris2, S):
         pts.append(tri3[0] + u[ok][:, None] * (tri3[1] - tri3[0]) + v[ok][:, None] * (tri3[2] - tri3[0])); dst.append(np.c_[yy[ok], xx[ok]])
     return np.concatenate(pts), np.concatenate(dst)
 
-def write(name, pet, V, N, U, F, w, J, clips, col, nrm, parent=PARENT, extra=b"", thin=None):
+def write(name, pet, V, N, U, F, w, J, clips, col, nrm, parent=PARENT, extra=b"", tag=None):
     top, qw = pack_weights(w); assert len(V) < 65536
     vert = np.zeros(len(V), [("p", "<f4", 3), ("n", "i1", 4), ("uv", "<f4", 2), ("j", "u1", 4), ("w", "u1", 4)])
     vert["p"], vert["uv"], vert["j"], vert["w"] = V, U, top, qw
     vert["n"][:, :3] = np.round(N / np.linalg.norm(N, axis=1, keepdims=True) * 127)
-    if thin is not None: vert["n"][:, 3] = 127 * thin  # wires and frames: they do not swell with the breath
+    if tag is not None: vert["n"][:, 3] = np.round(127 * tag)  # 1: wires and frames, which do not swell with the breath. Below 0: a motorcycle, see VS_DOG
     table = lambda names, d: np.array([d.get(k, 0) for k in names], "<f4").tobytes()
     assert not set(pet["traits"]) ^ set(TRAITS) and not set(pet["wander"]) - set(STATES) and not set(pet["tricks"]) - set(STATES)
     body = table(TRAITS, pet["traits"]) + table(STATES, pet["wander"]) + table(STATES, pet["tricks"])
@@ -485,7 +485,7 @@ def ogre_pose(o):
     return R.from_matrix(np.array(q)).as_quat(), root, [*v3("hat"), float(g("eye")), float(g("yaw")), float(g("brow")), float(g("belly"))]
 
 # effect cues: (time, kind, bone, point in rest coordinates)
-STAR, PUFF, BUBBLE, NOTE, HEART, DROP, DUST, ZED, HOLO, POW, GLINT, CHAI, CABLE = range(13)
+STAR, PUFF, BUBBLE, NOTE, HEART, DROP, DUST, ZED, HOLO, POW, GLINT, COFFEE, CABLE = range(13)
 CROWN, NOSE, MOUTH, REAR, TOES, GUT = (5, (0, .86, .02)), (5, (0, .51, .40)), (JAW, (0, .40, .30)), (0, (0, -.40, -.26)), (0, (0, -.84, .05)), (1, (.1, .05, .42))
 def cues(kind, where, *ts): return [(t, kind, *where) for t in ts]
 def every(a, b, step): return np.arange(a, b, step)

@@ -56,7 +56,7 @@ On Windows, with [MinGW-w64](https://www.mingw-w64.org/) (for example from MSYS2
 | You do | It does |
 |---|---|
 | Tap the head | Enjoys being petted |
-| Tap the body | A random trick. Dogs: jump, paw (not the dachshund), bow, spin, shake, sit. Cat: jump, stretch, groom, sit, stand up and paw the air. Wolf: jump, bow, shake, sit, howl. Snow leopard: jump, stretch, sit, pounce. Jaguar: jump, stretch, sit, roll over. Otter: jump, stretch, spin, sit, roll onto its back. Grumbo and Yuvraj: one of their gags. Vesper: a power |
+| Tap the body | A random trick. Dogs: jump, paw (not the dachshund), bow, spin, shake, sit. Cat: jump, stretch, groom, sit, stand up and paw the air. Wolf: jump, bow, shake, sit, howl. Snow leopard: jump, stretch, sit, pounce. Jaguar: jump, stretch, sit, roll over. Otter: jump, stretch, spin, sit, roll onto its back. Grumbo: one of his gags. Yuvraj: a ride on his motorcycle, and a gag if you tap him again on the way. Vesper: a power |
 | Double-tap | Dogs and jaguar: roll over for a belly rub. Otter: lies on its back with its paws on its chest. Cat: stands up and paws the air. Wolf: howls. Snow leopard: pounces. Grumbo, Yuvraj and Vesper: the big show |
 | Drag, then let go | Gets picked up, then falls or is thrown. Drop it on a window and it stays there. Grumbo lands on his face, Yuvraj and Vesper like superheroes |
 | Right-click | Menu: follow cursor, stay, sleep, a trick, break reminders, your reminders, focus timer, sound, and quit (Linux) or hide (Windows) |
@@ -75,7 +75,7 @@ When it is time, a pet comes over with the text in a bubble. Click **Done**, or 
 From a terminal: `./rottie --remind Tea in 20 min` (Windows: `snoutling.exe --remind Tea in 20 min`). Up to 100 reminders are kept, as plain text, only on your computer: `~/.config/snoutling-reminders`, or `%APPDATA%\Snoutling\reminders.txt`.
 It needs a pet on the screen, so use a real alarm for medicine and anything else you must not miss.
 
-Gags for `--do`: Grumbo has `show drum dance guitar flex burp toot scratch sneeze trip pick`, Yuvraj has `show swipe dodge type dance guitar glitch tangle cross chai`, Vesper has `show fire storm frost warp echo shield meteor spear fly`; all three also have `wake` and `land`.
+Gags for `--do`: Grumbo has `show drum dance guitar flex burp toot scratch sneeze trip pick`, Yuvraj has `show swipe dodge type dance guitar glitch tangle cross ride coffee`, Vesper has `show fire storm frost warp echo shield meteor spear fly`; all three also have `wake` and `land`.
 
 Options: `--join` (run next to the other pets), `--size 300` (height in pixels, default 230), `--do sleep` (start with an activity).
 

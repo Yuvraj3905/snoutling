@@ -88,10 +88,10 @@ typedef struct { int nf; float dur, speed; const Q *q; const V3 *root; float *li
 
 // Optional last block: a two-legged pet brings a clip for everything it does. The first ones have fixed jobs, the rest are gags.
 enum { G_IDLE, G_SIT, G_SLEEP, G_HELD, G_FALL, G_LAND, G_PET, G_WAKE, G_SHOW, NFIXED, MAXGAG = 64 };
-enum { STAR, PUFF, BUBBLE, NOTE, HEART, DROP, DUST, ZED, HOLO, POW, GLINT, CHAI, CABLE, FLAME, BOLT, FROST, RING, ORB, SPEAR, SHIELD, METEOR, WARP, ECHO, SPARK, RIPPLE, CUP, NKIND };
+enum { STAR, PUFF, BUBBLE, NOTE, HEART, DROP, DUST, ZED, HOLO, POW, GLINT, COFFEE, CABLE, FLAME, BOLT, FROST, RING, ORB, SPEAR, SHIELD, METEOR, WARP, ECHO, SPARK, RIPPLE, CUP, NKIND };
 typedef struct { char name[16]; int nf; float dur, yaw, wander, trick; int loop, cue, ncue; } Gag;
 typedef struct { float t; int kind, bone; V3 at; } Cue;
-typedef struct { V3 hat; float eye, yaw, brow, belly; } Extra;  // what bones cannot express
+typedef struct { V3 hat; float eye, yaw, brow, belly; } Extra;  // what bones cannot express. In the clip "ride": yaw = how far the front wheel is up, belly = how much of the motorcycle is there
 static const Gag *gags; static int ngag, ncue; static const Cue *cuelist;
 static struct { Clip c; const Extra *x; } gclip[MAXGAG];
 
@@ -234,9 +234,16 @@ static Pose solve(const float *p) {
 
 // ---------------------------------------------------------------- renderer
 static const char *VS_DOG = "layout(location=0) in vec3 p; layout(location=1) in vec4 nt; layout(location=2) in vec2 uv; layout(location=3) in uvec4 j; layout(location=4) in vec4 w;\n"
-"uniform vec4 B[84]; uniform mat4 M, VP; uniform float breath; uniform vec2 lung; uniform float floor_;\n"
+"uniform vec4 B[84]; uniform mat4 M, VP; uniform float breath; uniform vec2 lung; uniform float floor_; uniform vec3 bike;\n"
 "out vec3 wp, wn, rp; out vec2 tc;\n"
-"void main(){ vec3 n=nt.xyz; vec4 r0=vec4(0),r1=vec4(0),r2=vec4(0);\n"
+"vec3 roll(vec3 v,float a){ float c=cos(a),s=sin(a); return vec3(v.x,c*v.y-s*v.z,s*v.y+c*v.z); }\n"
+"void main(){ vec3 n=nt.xyz;\n"
+// a motorcycle in the pet file, marked by nt.w: -.5 its body, -.75 the front wheel, -1 the rear one. bike: how much of it is there, how far the wheels have turned, how far the front is up
+" if(nt.w<-.25){ if(bike.x<=0.){ gl_Position=vec4(2,2,2,1); return; }\n"
+"  vec3 q=p, rear=vec3(0,-.609,-.60); if(nt.w<-.6){ vec3 hub=nt.w<-.9?rear:vec3(0,-.609,.74); q=hub+roll(p-hub,bike.y); n=roll(n,bike.y); }\n"
+"  q=rear+roll(q-rear,-bike.z); n=roll(n,-bike.z); q=vec3(0,floor_,0)+(q-vec3(0,floor_,0))*bike.x;\n"
+"  vec4 a=M*vec4(q,1); wp=a.xyz; wn=mat3(M)*n; rp=vec3(p.xy,-1.); tc=uv; gl_Position=VP*a; return; }\n"
+" vec4 r0=vec4(0),r1=vec4(0),r2=vec4(0);\n"
 " for(int i=0;i<4;i++){ int k=int(j[i])*3; r0+=B[k]*w[i]; r1+=B[k+1]*w[i]; r2+=B[k+2]*w[i]; }\n"
 " vec3 q=p, a0=(p-vec3(0,lung))*vec3(1.,2.2,2.); float c=exp(-dot(a0,a0));\n"
 " q+=n*(breath*c*(1.-nt.w)); vec4 h=vec4(q,1);\n"
@@ -338,7 +345,10 @@ static const char *FS_FX = "precision highp float; in vec2 g; out vec4 o; unifor
 "  else { float i=floor((p.y+.55)/.22); ln=step(abs(fract((p.y+.55)/.22)-.5),.2)*step(-.8,p.x)*step(p.x,-.3+fract(sin(i*7.3+seed)*91.)*1.1)*step(abs(p.y),.55); }\n"
 "  float a=(step(e,0.)*(.30+.62*min(ln,1.))+smoothstep(.07,.0,abs(e)))*alpha; a=min(a,.95); o=vec4(mix(vec3(.05,.42,.62),vec3(.60,.97,1.),min(ln+smoothstep(.06,.0,abs(e)),1.))*a,a); return; }\n"
 " if(kind==10){ float a=1.-smoothstep(0.,.10,abs(p.x)*abs(p.y)*4.+r*.095); a=max(a,smoothstep(.3,.0,r))*alpha; o=vec4(vec3(1.,1.,.94)*a,a); return; }\n"
-" if(kind==11){ float w0=.42+.16*p.y; float e=max(abs(p.x)-w0,abs(p.y)-.72); float tea=step(abs(p.x),w0-.09)*step(-.62,p.y)*step(p.y,.42); vec3 k=mix(vec3(.80,.90,.93),vec3(.76,.47,.24),tea); k=mix(k,vec3(.93,.78,.58),tea*step(.30,p.y)); k+=.25*smoothstep(.07,.0,abs(p.x+.22)); k*=mix(.3,1.,step(e,-.05)); float a=smoothstep(.02,-.02,e)*alpha; o=vec4(k*a,a); return; }\n"
+" if(kind==11){ float w=fwidth(p.x)*1.5; vec2 q=vec2(p.x+.14,p.y+.28); float bod=max(abs(q.x)-.50,abs(q.y)-.52); bod=max(bod,length(vec2(max(abs(q.x)-.32,0.),min(q.y+.34,0.)))-.18);\n"  // a mug of coffee, steaming
+"  float ear=abs(length(vec2(q.x-.50,(q.y+.02)*.95))-.25)-.075, top=length(vec2(q.x,(q.y-.52)*3.2))-.50, cof=length(vec2(q.x,(q.y-.52)*3.4))-.41, e=min(min(bod,ear),top);\n"
+"  vec3 k=mix(vec3(.97,.95,.91),vec3(.74,.70,.66),smoothstep(-.1,.5,q.x)); k=mix(k,vec3(.16,.36,.44),smoothstep(w,-w,abs(q.y+.02)-.13)*step(bod,0.)*step(0.,top)); k=mix(k,vec3(.99),smoothstep(w,-w,top)); k=mix(k,vec3(.20,.10,.055)+.10*smoothstep(-.12,.0,cof),smoothstep(w,-w,cof)); k=mix(k,vec3(.25,.20,.18),smoothstep(-.05,-.02,e));\n"
+"  float a=smoothstep(w,-w,e), s=smoothstep(.09,.0,abs(abs(q.x)-.18-.07*sin(p.y*8.-age*4.+q.x)))*smoothstep(.34,.5,p.y)*smoothstep(1.1,.6,p.y)*.55*(1.-a); a*=alpha; s*=alpha; o=vec4(k*a+s,a+s); return; }\n"
 " if(kind==12){ float e=9.; for(int i=0;i<4;i++){ float y=-.72+.45*float(i)+.16*sin(p.x*3.2+float(i)*2.1+seed); e=min(e,abs(p.y-y)); } e=max(e-.035,abs(p.x)-.80+.10*sin(p.y*7.)); float a=smoothstep(.03,-.0,e)*alpha; o=vec4(mix(vec3(.05),vec3(.32,.33,.37),smoothstep(.0,-.03,e))*a,a); return; }\n"
 " if(kind==9){ float a=atan(p.y,p.x)+seed, R=.66+.26*abs(fract(a*1.7507)*2.-1.); d=(r-R)*.8; c=mix(vec3(1.,.95,.55),vec3(.98,.42,.12),smoothstep(.25,.62,r)); }\n"
 " else if(kind==0){ float a=atan(p.x,p.y), k=1.2566; a=abs(mod(a+k*.5,k)-k*.5); vec2 q=r*vec2(cos(a),sin(a)); vec2 A=vec2(.92,0), B=.42*vec2(cos(k*.5),sin(k*.5)), n=normalize(vec2(B.y,A.x-B.x)); d=dot(q-A,n); c=vec3(1.,.80,.16)+.12*p.y; }\n"
@@ -351,7 +361,7 @@ static const char *FS_FX = "precision highp float; in vec2 g; out vec4 o; unifor
 static int W, H;
 static float S;  // pixels per model unit
 static GLuint prog, shprog, fxprog, vao, shvao; static int nidx;
-static GLint uTint, uPower, uGone, fTint, fAge, uB, uM, uVP, uBreath, uEye, uBlink, sVP, sGy, sBlob, sFade, fAt, fAng, fKind, fAlpha, fSeed;
+static GLint uTint, uPower, uGone, fTint, fAge, uB, uM, uVP, uBreath, uEye, uBlink, uBike, sVP, sGy, sBlob, sFade, fAt, fAng, fKind, fAlpha, fSeed;
 static const float CAMD = 10, CAMP = 7;  // camera distance and downward pitch
 
 #ifdef _WIN32
@@ -372,7 +382,7 @@ static GLuint compile(const char *head, const char *vs, const char *fs) {
 static void gl_init(void) {
     prog = compile(GLOWS ? GLSL "#define LIT\n" : GLSL, VS_DOG, FS_DOG); shprog = compile(GLSL, VS_SH, FS_SH); fxprog = compile(GLSL, VS_FX, FS_FX);
 #define U(v, p, n) v = glGetUniformLocation(p, n)
-    U(uTint, prog, "tint"); U(uPower, prog, "power"); U(uGone, prog, "gone"); U(fTint, fxprog, "tint"); U(fAge, fxprog, "age"); U(uB, prog, "B"); U(uM, prog, "M"); U(uVP, prog, "VP"); U(uBreath, prog, "breath"); U(uEye, prog, "eye"); U(uBlink, prog, "blink");
+    U(uTint, prog, "tint"); U(uPower, prog, "power"); U(uGone, prog, "gone"); U(fTint, fxprog, "tint"); U(fAge, fxprog, "age"); U(uB, prog, "B"); U(uM, prog, "M"); U(uVP, prog, "VP"); U(uBreath, prog, "breath"); U(uEye, prog, "eye"); U(uBlink, prog, "blink"); U(uBike, prog, "bike");
     U(sVP, shprog, "VP"); U(sGy, shprog, "gy"); U(sBlob, shprog, "blob"); U(sFade, shprog, "fade");
     U(fAt, fxprog, "at"); U(fAng, fxprog, "ang"); U(fKind, fxprog, "kind"); U(fAlpha, fxprog, "alpha"); U(fSeed, fxprog, "seed");
     GLuint b[3], t[2]; glGenBuffers(3, b); glGenTextures(2, t);
@@ -404,7 +414,7 @@ static void gl_init(void) {
     glClearColor(0, 0, 0, 0);
 }
 
-typedef struct { Pose pose; float yaw, height, roll, sink, breath, blink, shadow, brow, aura, slide; V3 hat; } Frame;
+typedef struct { Pose pose; float yaw, height, roll, sink, breath, blink, shadow, brow, aura, slide; V3 hat, bike; } Frame;
 static float VPm[16];
 static V3 wpos[NB];  // joints in world space, for clicks and the input region
 static float groundpx(void) { return .22f * S; }  // ground line above the window's bottom edge
@@ -417,7 +427,7 @@ static Fx fx[96]; static int nfx;
 static const struct { float life, size, grow, rise, spread, gravity; int stuck; } FXK[NKIND] = {
     [STAR] = {1.3f, .085f, 0, 0, 0, 0, 1}, [PUFF] = {1.3f, .10f, .20f, .20f, .35f, 0, 0}, [BUBBLE] = {3, .17f, 0, 0, 0, 0, 1}, [NOTE] = {1.5f, .11f, 0, .55f, .35f, 0, 0},
     [HEART] = {1.4f, .10f, .02f, .5f, .25f, 0, 0}, [DROP] = {.8f, .045f, 0, .5f, .9f, -3, 0}, [DUST] = {.7f, .10f, .16f, .25f, .9f, 0, 0}, [ZED] = {2.2f, .10f, .06f, .40f, .12f, 0, 0},
-    [HOLO] = {1.5f, .20f, 0, 0, 0, 0, 1}, [POW] = {.45f, .12f, .16f, 0, 0, 0, 0}, [GLINT] = {.7f, .20f, 0, 0, 0, 0, 1}, [CHAI] = {4.2f, .115f, 0, 0, 0, 0, 1}, [CABLE] = {3.1f, .36f, 0, 0, 0, 0, 1},
+    [HOLO] = {1.5f, .20f, 0, 0, 0, 0, 1}, [POW] = {.45f, .12f, .16f, 0, 0, 0, 0}, [GLINT] = {.7f, .20f, 0, 0, 0, 0, 1}, [COFFEE] = {4.2f, .135f, 0, 0, 0, 0, 1}, [CABLE] = {3.1f, .36f, 0, 0, 0, 0, 1},
     [FLAME] = {.62f, .11f, .13f, .55f, .16f, 0, 0}, [BOLT] = {.34f, .56f, 0, 0, 0, 0, 1}, [FROST] = {2.5f, .40f, 0, 0, 0, 0, 1}, [RING] = {.75f, .15f, 1.05f, 0, 0, 0, 0}, [ORB] = {1.15f, .19f, .04f, 0, 0, 0, 1}, [SPEAR] = {4.5f, .62f, 0, 0, 0, 0, 1},
     [SHIELD] = {3.4f, .98f, 0, 0, 0, 0, 1}, [METEOR] = {.72f, .30f, 0, 0, 0, 0, 1}, [WARP] = {.62f, .85f, 0, 0, 0, 0, 1}, [ECHO] = {4.3f, .1f, 0, 0, 0, 0, 1}, [SPARK] = {1.1f, .030f, 0, .55f, .14f, 0, 0}, [RIPPLE] = {.95f, .07f, .30f, 0, 0, 0, 0}, [CUP] = {9, .30f, 0, 0, 0, 0, 1}};
 static V3 tint = {.16f, .80f, 1}; static float power, gone, echo;  // the color of the power in use, how strong, how far teleported away, how far apart the doubles are
@@ -434,7 +444,7 @@ static void powers(float dt, float aura) {
 }
 static void emit(const Cue *c) {
     if (nfx == sizeof fx / sizeof *fx) return;
-    fx[nfx++] = (Fx){c->kind, c->bone, c->at, {0}, v3(frand(-1, 1) * FXK[c->kind].spread, FXK[c->kind].rise * frand(.7f, 1.3f), 0), 0, FXK[c->kind].life * (c->kind < HOLO ? frand(.85f, 1.15f) : 1), FXK[c->kind].size * (c->kind < CHAI ? frand(.85f, 1.15f) : c->kind == FLAME || c->kind == SPARK ? frand(.7f, 1.3f) : 1), frand(0, 6.28f)};
+    fx[nfx++] = (Fx){c->kind, c->bone, c->at, {0}, v3(frand(-1, 1) * FXK[c->kind].spread, FXK[c->kind].rise * frand(.7f, 1.3f), 0), 0, FXK[c->kind].life * (c->kind < HOLO ? frand(.85f, 1.15f) : 1), FXK[c->kind].size * (c->kind < COFFEE ? frand(.85f, 1.15f) : c->kind == FLAME || c->kind == SPARK ? frand(.7f, 1.3f) : 1), frand(0, 6.28f)};
 }
 static void draw_fx(const Q *D, Q body, float slide, float dt) {
     glDisable(GL_DEPTH_TEST); glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); glUseProgram(fxprog); glBindVertexArray(shvao);
@@ -447,7 +457,7 @@ static void draw_fx(const Q *D, Q body, float slide, float dt) {
         if (a.kind == ECHO) { fx[kept++] = a; continue; }  // drawn with the body
         float k = a.age / a.life, s = a.size + FXK[a.kind].grow * k, al = smooth(1, .6f, k) * smooth(0, .08f, k), ang = 0;
         if (!stuck) { a.v.y += FXK[a.kind].gravity * dt; a.p = add(a.p, mul(a.v, dt)); if (a.kind == PUFF || a.kind == DUST) a.v = mul(a.v, expf(-2 * dt)); }
-        if (!stuck && a.kind >= FLAME) a.p.x -= slide;  // light stays where it was left while the pet moves on
+        if (!stuck && (a.kind >= FLAME || a.kind == DUST)) a.p.x -= slide;  // light stays where it was left while the pet moves on
         V3 p = a.p; float flat = 1;
         if (a.kind == STAR) { float o = a.age * 5 + a.seed; p = add(p, v3(.34f * cosf(o), .08f + .07f * sinf(o), 0)); s *= .8f + .25f * sinf(o + 4); ang = .5f * sinf(a.age * 6 + a.seed); }
         if (a.kind == BUBBLE) { s *= k < .9f ? .25f + .75f * sinf(k / .9f * 1.571f) : 1 + 6 * (k - .9f); al = k < .9f ? 1 : 1 - (k - .9f) * 10; p = add(p, v3(0, s * .5f, 0)); }
@@ -496,6 +506,7 @@ static void draw(const Frame *f, float dt) {
     if (f->shadow > .01f) {
         float bl[32]; int n = 0;
         for (int l = 0; l < 4; l++) { V3 q = wpos[FL + l * 4 + 3]; float h = clampf(1 - (q.y - GROUND - .06f) * 2.5f, 0, 1); float m[4] = {q.x, q.z, .13f * K->capr, .62f * h}; memcpy(bl + 4 * n++, m, 16); }
+        for (int l = 0; l < 2 && f->bike.x > 0; l++) { V3 q = rot(o, v3(0, 0, l ? -.60f : .74f)); float m[4] = {q.x, q.z, .24f, .8f * f->bike.x}; memcpy(bl + 4 * l, m, 16); }  // under its wheels, instead of the hands
         int mid[4] = {ROOT, SPINE, CHEST, HEAD};
         for (int i = 0; i < 4; i++) { V3 q = wpos[mid[i]]; float h = clampf(1.25f - (q.y - GROUND) * .85f, .0f, .8f); float m[4] = {q.x, q.z, (i == 3 ? .26f : .36f) * K->capr, h * (i == 3 ? .7f : 1) + (i < 3 ? .10f : 0)}; memcpy(bl + 4 * n++, m, 16); }
         glDisable(GL_DEPTH_TEST); glUseProgram(shprog); glBindVertexArray(shvao);
@@ -504,7 +515,7 @@ static void draw(const Frame *f, float dt) {
     }
     glEnable(GL_DEPTH_TEST); glUseProgram(prog); glBindVertexArray(vao);
     glUniform4fv(uB, NB * 3, B); glUniformMatrix4fv(uM, 1, 0, M); glUniformMatrix4fv(uVP, 1, 0, VPm);
-    glUniform1f(uBreath, f->breath); glUniform1f(uBlink, f->blink); glUniform3f(uEye, 0, GROUND + CAMD * s, CAMD * c);
+    glUniform1f(uBreath, f->breath); glUniform3f(uBike, f->bike.x, f->bike.y, RAD(f->bike.z)); glUniform1f(uBlink, f->blink); glUniform3f(uEye, 0, GROUND + CAMD * s, CAMD * c);
     glUniform3f(uTint, tint.x, tint.y, tint.z); glUniform1f(uPower, power);
     for (int i = -1; echo > 0 && i < 2; i += 2) {  // the doubles, half made of light
         M[12] = t.x + i * .78f * echo; M[14] = t.z - .35f; glUniformMatrix4fv(uM, 1, 0, M); glUniform1f(uGone, .30f + .6f * (1 - echo)); glDrawElements(GL_TRIANGLES, nidx, GL_UNSIGNED_SHORT, 0);
@@ -584,6 +595,7 @@ static int pick(const float *w, int avoid) {
     float r = frand(0, sum); for (int i = 0; i < NSTATE; i++) if (i != avoid && w[i] > 0 && (r -= w[i]) <= 0) return i;
     return IDLE;
 }
+static int riding(void) { static const Gag *of; static int r = -1; if (of != gags) of = gags, r = gag_named("ride"); return r; }  // the clip on the motorcycle, -1 if it has none
 static void show_off(void) { if (ngag) gag(G_SHOW); else act((int)K->dbl); }  // double tap, and the trick in the menu
 static int left_behind(void) { return d.follow && fabsf(curx - d.x) > 1.6f * S; }
 static char heard[400];  // what it has done so far, for the self-test
@@ -706,7 +718,7 @@ static void think(void) {  // choose what to do next
     const Mate *m = nearest(1.1f * S);
     if (m && self < m->id && !d.stay) { beside(m, 1.4f, WALK); return; }  // two pets in one place
     float tired = clampf(1.5f - d.energy + (night() ? .5f : 0), .5f, 2);
-    if (d.st == LIE && !d.follow && frand(0, 1) < K->lie_sleep * tired) { act(SLEEP); if (night()) d.dur *= 1.8f; return; }
+    if (d.st == LIE && !d.follow && focus != REST && frand(0, 1) < K->lie_sleep * tired) { act(SLEEP); if (night()) d.dur *= 1.8f; return; }
     if (d.st == SIT && frand(0, 1) < K->sit_lie * tired) { act(LIE); return; }
     if (!d.stay && !d.follow) {
         if (invite()) return;
@@ -717,7 +729,7 @@ static void think(void) {  // choose what to do next
     float w[NSTATE]; for (int i = 0; i < NSTATE; i++) w[i] = K->wander[i] * (i == RUN || i == JUMP || i == SPIN ? 2.2f - 1.1f * tired : i == SIT || i == LIE || i == SLEEP ? tired : 1);
     int n = pick(w, d.st == GROOM || d.st == CUTE ? d.st : -1);
     if (hot && (n == RUN || n == JUMP || n == SPIN)) n = SIT;
-    if (((d.stay || d.follow) && (n == WALK || n == RUN)) || (d.follow && n == SLEEP)) n = IDLE;
+    if (((d.stay || d.follow) && (n == WALK || n == RUN)) || ((d.follow || focus == REST) && n == SLEEP)) n = IDLE;  // awake with you in a break
     if (n == WALK) go_to(clampf(d.x + (frand(0, 1) < .5f ? -1 : 1) * frand(2.5f, 9) * S, lo, hi), WALK);
     else if (n == RUN) go_to(frand(lo, hi), RUN);
     else act(n);
@@ -731,7 +743,7 @@ static void tapped(int head) {
     d.wagamp = 1; d.attention = 6; d.fond = fminf(d.fond + (head ? .04f : .015f), 1);
     if (d.st == SLEEP) { if (ngag) gag(G_WAKE); else go(IDLE, 1.6f); d.vear = 400; bothered(1); return; }  // startled awake
     if (head) d.sulk = 0, d.fuss = 0;
-    static int last = -1; if (ngag && !head) gag(pick_gag(1, d.gag)); else act(head ? PET : (last = pick(K->tricks, last)));
+    static int last = -1; if (ngag && !head) gag(riding() >= 0 && !(d.st == GAG && d.gag == riding()) ? riding() : pick_gag(1, d.gag)); else act(head ? PET : (last = pick(K->tricks, last)));
     if (!head) bothered(1);
 }
 static float spring(float x, float *v, float target, float w, float dt) {  // critically damped, stable for any dt
@@ -839,6 +851,17 @@ static Frame update(float dt) {
             if (d.y >= floor_at(d.x) && d.vy > 0) { d.skip = 0; d.v[RY] = -clampf(d.vy / S, 0, 7) * .9f; d.vear += 300; d.y = floor_at(d.x); if (ngag && d.vy > 3.2f * S) gag(G_LAND); d.vy = d.vx = 0; air = 0; }
         } else d.y = ground, d.vy = d.vx = 0;
     }
+    static float wheels; float rolled = 0;
+    if (d.st == GAG && d.gag == riding() && !air) {  // along the screen and back; he slows down, turns around and goes on, all by how far he is turned
+        float lo, hi; bounds(&lo, &hi); float v = 3.6f * smooth(1.2f, 2.2f, d.t) * smooth(6.9f, 6, d.t); int room = hi - lo > 2.5f * S && !d.stay;
+        if (d.t < .1f && room) d.dir = d.x < (lo + hi) / 2 ? 1 : -1;
+        if (room && v > 0) {
+            float ahead = d.x + d.dir * .9f * S; if (d.t < 6 && (ahead < lo || ahead > hi || fabsf(floor_at(ahead) - d.y) > 2)) d.dir = -d.dir;
+            rolled = roundf(v * S / refresh * clampf(d.yaw / 70, -1, 1)); float nx = clampf(d.x + rolled, lo, hi); if (fabsf(floor_at(nx) - d.y) > 2) nx = d.x;
+            rolled = nx - d.x; d.x = nx;
+        }
+        wheels = fmodf(wheels + (room ? fabsf(rolled) / S : v * dt) / .255f, 6.2832f);  // no room, or told to stay: the wheels spin on the spot
+    }
     d.height = 0;
     if (d.st == JUMP && d.t > .22f && d.t < .76f) { float k = (d.t - .22f) / .54f; d.height = K->jumpv * k * (1 - k); }
     if (d.st == JUMP && d.t >= .76f && !d.landed) d.landed = 1, d.v[RY] = -3, d.vear += 250;
@@ -943,6 +966,7 @@ static Frame update(float dt) {
     if (pant > .5f && (sweat -= dt) < 0) sweat = frand(.25f, .7f), emit(&(Cue){0, DROP, brow, add(J[brow], v3(0, .14f, 0))}), fx[nfx - 1].size *= 1.5f;
     float br = d.st == SLEEP ? 1.7f : pant > .5f ? 15 : d.run > .3f ? 9 : 2.6f; static float bp; bp = fmodf(bp + br * dt, 6.2831853f);
     f.breath = (d.st == SLEEP ? .020f : .013f + .012f * pant) * sinf(bp); if (!ngag) p->q[HEAD] = qmul(rx(3.5f * pant * sinf(bp)), p->q[HEAD]);
+    if (d.st == GAG && d.gag == riding()) f.bike = v3(clampf(ex.belly, 0, 1), wheels, ex.yaw), f.slide = rolled / S, ex.belly = ex.yaw = 0;
     if (ngag) f.blink = clampf(fmaxf(lid, ex.eye), 0, 1), f.breath += ex.belly, f.hat = ex.hat, f.brow = ex.brow;
     f.yaw = d.yaw + ex.yaw * d.dir; f.height = d.height; f.roll = d.p[ROLL] * (d.dir > 0 ? 1 : -1); f.sink = d.p[SINK];
     f.shadow = clampf(1 - (floor_at(d.x) - d.y) / (.5f * S), 0, 1) * (1 - .5f * clampf(d.height, 0, 1));
@@ -1153,6 +1177,22 @@ static void test_bad(const unsigned char *good, size_t n, size_t keep, int at, i
 static Rect fake[5];  // windows for the self-test, topmost first; id is the index + 1, w = 0 means closed
 static int fake_now(unsigned long id, int *x, int *y) { *x = fake[id - 1].x; *y = fake[id - 1].y; return fake[id - 1].w > 0; }
 static void fake_look(void) { int x = 0, y = 0; if (d.perch) { int there = where(d.perch, &x, &y); ride(there, x, y); } }
+static void test_ride(const char *name) {  // a click starts it; it goes somewhere, never leaves the screen or falls off, and ends on foot
+    if (!ngag || riding() < 0) return;
+    static const Rect two[] = {{0, 0, 1920, 1080}, {1920, 200, 1366, 768}}; static const float from[] = {120, 900, 1850, 2100, 3150, 500, 960}; float lo, hi;
+    S = 230 / 1.733f; W = 3 * S; H = 3.05f * S; memcpy(areas, two, sizeof two); nareas = 2; where = 0;
+    for (int i = 0; i < 7; i++) {
+        memset(&d, 0, sizeof d); d.dir = 1; d.x = from[i]; d.energy = .8f; d.nextblink = 1e9f; if (i == 5) d.stay = 1; if (i == 6) nledges = 1, ledges[0] = (Ledge){800, 600, 320, 9}, d.perch = 9, d.lx = 800, d.lw = 320, d.ly = 600;
+        d.y = floor_at(d.x); go(IDLE, 1); bounds(&lo, &hi); tapped(0); float was = d.x, y = d.y, far = 0, all = 0; int ok = d.st == GAG && d.gag == riding(), turned = 0, dir = 0;
+        for (float t = 0; t < 7.9f; t += 1 / 60.f) {
+            float x = d.x; Frame fr = update(1 / 60.f); far = fmaxf(far, fabsf(d.x - was)); all += fabsf(d.x - x); if (t > .2f && dir && d.dir != dir) turned++; if (t > .2f) dir = d.dir;
+            ok &= d.st == GAG && d.x >= lo - 1 && d.x <= hi + 1 && fabsf(d.y - y) < 1 && fabsf(d.x - x) < .1f * S && (t < 1 || t > 7 || fr.bike.x == 1) && isfinite(fr.bike.y + fr.bike.z);
+        }
+        Frame fr = update(.3f); ok &= fr.bike.x == 0 && turned <= 6 && (i >= 5 ? all < 1 : far > 3 * S);
+        if (!ok) { fprintf(stderr, "%s: ride %d went %.0f of %.0f pixels, turned %d times, ended at %.0f,%.0f\n", name, i, far, all, turned, d.x, d.y); exit(1); }
+    }
+    nledges = 0; d.perch = 0;
+}
 // Two simulated hours for two pets of a kind, on two uneven screens with windows that come, go and move. The first hour
 // they are left alone, in the second they are bothered. Nothing may break, get stuck, jump about or leave the screens.
 static void soak(const char *name) {
@@ -1202,6 +1242,8 @@ static void soak(const char *name) {
     static const char *const all[] = {"perch", "leap", "hop down", "fall", "nap together", "greet", "chase", "run after", "come to you", "sulk", "pant", "battery low", "charged"};
     for (unsigned i = 0; i < sizeof all / sizeof *all; i++) if (!strstr(heard, all[i])) { fprintf(stderr, "%s never does: %s\n", name, all[i]); exit(1); }
     memset(&pet, 0, sizeof pet); nledges = 0; nmates = 0; d.perch = 0; d.want = 0; d.sulk = 0; d.hello = d.nudge = 0; d.leap = 0; hour = 12; heat = 0; hot = weak = nfx = telling = 0; tell.id = 0;
+    d.stay = d.follow = 0; d.want = 0; d.to = 0; go(IDLE, 1); set_focus(REST); int dozed = 0; for (int i = 0; i < 60 * 280; i++) update(1 / 60.f), dozed += d.st == SLEEP;
+    if (dozed) { fprintf(stderr, "%s sleeps through the break\n", name); exit(1); }
     set_focus(WORK); int naps = 0; for (int i = 0; i < 60 * 300; i++) { if (i % 3000 == 1500) tapped(i & 1); update(1 / 60.f); naps += d.st == SLEEP; }
     if (naps < 60 * 200) { fprintf(stderr, "%s does not nap while you focus: %d\n", name, naps); exit(1); }
     set_focus(OFF);
@@ -1224,7 +1266,7 @@ static void selftest(const char *only) {
     for (int i = 0; i < n; i++) {
         const char *bad = load_named(pets[i]);
         if (bad) { fprintf(stderr, "%s: %s\n", pets[i], bad); exit(1); }
-        test_pet(pets[i]); soak(pets[i]);
+        test_pet(pets[i]); soak(pets[i]); test_ride(pets[i]);
         if (ngag) {  // damage inside the block of clips
             size_t z = H0->size; const unsigned char *g = (const unsigned char *)H0; int at = (const unsigned char *)gags - g;
             test_bad(g, z, z, at - 12, 0, "damaged"); test_bad(g, z, z, at - 8, 1 << 30, "damaged"); test_bad(g, z, z, at + 16, 1, "damaged"); test_bad(g, z, z, at + 44, 1 << 30, "damaged"); test_bad(g, z, z, (const unsigned char *)cuelist - g + 4, 99, "damaged");

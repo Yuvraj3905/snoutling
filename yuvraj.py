@@ -3,7 +3,7 @@
 Add `motion` to refresh only the animations, which takes seconds."""
 import numpy as np
 import bake as B
-from bake import ell, cap, ease, keys, during, wave, cues, every, HOLO, POW, GLINT, CHAI, CABLE, NOTE, HEART, DROP, DUST, ZED, STAR, NB
+from bake import ell, cap, ease, keys, during, wave, cues, every, HOLO, POW, GLINT, COFFEE, CABLE, NOTE, HEART, DROP, DUST, ZED, STAR, NB
 
 GLASSES, JAW, HAIR, BROW = 8, 9, 10, 27
 PARENT = list(B.PARENT); PARENT[GLASSES] = PARENT[JAW] = PARENT[HAIR] = PARENT[BROW] = 5
@@ -87,6 +87,33 @@ def kada(s, n=40, m=8):
     if (np.cross(V[F[:, 1]] - V[F[:, 0]], V[F[:, 2]] - V[F[:, 0]]) * N[F].sum(1)).sum() < 0: F = F[:, ::-1]
     w = np.zeros((len(V), NB)); w[:, 13 if s > 0 else 17] = 1; return V, F, N, w
 
+# ---------------------------------------------------------------- his motorcycle: an old-school cruiser of no particular make
+RIM, FRONTHUB, REARHUB = .255, np.array((0, -.609, .74)), np.array((0, -.609, -.60))  # rottie.c rolls and lifts it, and knows these numbers
+def torus(c, R, r, flat=1.):  # around the axle
+    c = np.array(c); return lambda p: np.hypot(np.hypot(p[:, 1] - c[1], p[:, 2] - c[2]) - R, (p[:, 0] - c[0]) * flat) - r
+def wheel():
+    P = [(0, "rubber", torus((0, 0, 0), RIM - .046, .046, .85), .004), (0, "chrome", torus((0, 0, 0), RIM - .094, .013, .45), .004), (0, "chrome", cap((-.055, 0, 0), (.055, 0, 0), .026), .004)]
+    for i in range(12): a, s = i * np.pi / 6, .035 * (-1) ** i; P.append((0, "chrome", cap((s, .02 * np.cos(a), .02 * np.sin(a)), (0, (RIM - .094) * np.cos(a), (RIM - .094) * np.sin(a)), .0075), .003))
+    return P
+def motorcycle():
+    rim = lambda hub, a, R: hub + R * np.array((0, np.sin(np.radians(a)), np.cos(np.radians(a))))
+    P = [(0, "paint", ell((0, -.335, .20), (.112, .080, .215), (9, 0, 0)), .02), (0, "paint", ell((0, -.375, .02), (.075, .055, .13), (4, 0, 0)), .03), (0, "chrome", ell((0, -.262, .20), (.030, .012, .030)), .004),
+         (0, "leather", ell((0, -.452, -.17), (.118, .042, .165), (-4, 0, 0)), .02), (0, "leather", ell((0, -.405, -.335), (.095, .050, .045), (20, 0, 0)), .03), (0, "leather", ell((0, -.372, -.46), (.080, .030, .120)), .01),
+         (0, "engine", ell((0, -.655, .05), (.090, .095, .165)), .02), (0, "chrome", ell((.075, -.650, .06), (.035, .065, .085)), .008), (0, "chrome", ell((-.075, -.650, -.02), (.030, .060, .105)), .008),
+         (0, "fins", cap((0, -.61, .08), (0, -.445, .165), .066, .062), .008), (0, "fins", cap((0, -.61, .02), (0, -.445, -.065), .066, .062), .008), (0, "chrome", ell((0, -.425, .172), (.062, .026, .058), (27, 0, 0)), .006), (0, "chrome", ell((0, -.425, -.072), (.062, .026, .058), (-27, 0, 0)), .006),
+         (0, "chrome", ell((.085, -.52, .045), (.030, .050, .050)), .006),
+         (0, "frame", cap((0, -.235, .40), (0, -.70, .27), .020), .012), (0, "frame", cap((0, -.70, .27), (0, -.72, -.15), .020), .012), (0, "frame", cap((0, -.255, .37), (0, -.46, -.12), .020), .012), (0, "frame", cap((0, -.46, -.12), (0, -.70, -.18), .020), .012),
+         (0, "frame", cap((0, -.215, .435), (0, -.265, .405), .036), .010), (0, "chrome", ell((0, -.245, .555), (.068, .068, .062)), .010), (0, "lamp", ell((0, -.245, .590), (.058, .058, .038)), .002), (0, "tail", ell((0, -.395, -.800), (.040, .024, .020)), .004), (0, "chrome", cap((0, -.215, .435), (0, -.140, .400), .017), .010)]
+    for a in range(48, 128, 4): P.append((0, "paint", cap(rim(FRONTHUB, a, RIM + .030), rim(FRONTHUB, a + 4, RIM + .030), .030), .004))
+    for a in range(38, 168, 4): P.append((0, "paint", cap(rim(REARHUB, a, RIM + .034), rim(REARHUB, a + 4, RIM + .034), .038), .004))
+    for s in (1, -1):
+        m = lambda x, y, z: (x * s, y, z)
+        P += [(0, "chrome", cap(m(.076, -.200, .440), m(.076, -.609, .74), .0195), .006), (0, "frame", cap(m(.050, -.67, -.16), m(.084, -.609, -.60), .017), .010), (0, "frame", cap(m(.055, -.45, -.13), m(.082, -.40, -.58), .014), .010), (0, "chrome", cap(m(.086, -.42, -.42), m(.086, -.60, -.57), .018), .006),
+              (0, "chrome", cap((0, -.140, .400), m(.12, -.020, .36), .0135), .008), (0, "chrome", cap(m(.12, -.020, .36), m(.23, .035, .27), .0135), .010), (0, "rubber", cap(m(.23, .035, .27), m(.335, .030, .205), .0185), .004), (0, "chrome", cap(m(.18, .02, .31), m(.215, .115, .30), .007), .003), (0, "chrome", ell(m(.225, .135, .295), (.040, .026, .012)), .004),
+              (0, "frame", cap(m(.04, -.735, .20), m(.21, -.785, .22), .012), .006), (0, "rubber", ell(m(.180, -.792, .235), (.052, .011, .110)), .004), (0, "bag", ell(m(.150, -.505, -.560), (.050, .105, .140)), .012), (0, "strap", ell(m(.198, -.505, -.560), (.010, .070, .016)), .003)]
+    P += [(0, "chrome", cap((-.060, -.50, .19), (-.135, -.700, .16), .021), .008), (0, "chrome", cap((-.135, -.700, .16), (-.140, -.735, -.10), .022), .008), (0, "chrome", cap((-.140, -.735, -.10), (-.142, -.725, -.80), .031, .036), .008), (0, "engine", ell((-.142, -.7245, -.832), (.024, .024, .012)), .002)]
+    return P
+
 # ---------------------------------------------------------------- motion
 def hand(*k):  # hand(amount, place, amount, place, ...): each pulls the hand further from hanging
     h = HANG.copy()
@@ -106,9 +133,15 @@ def walk(p):  # hips and shoulders turn against each other, the weight goes over
     (fl, al, tl), (fr, ar, tr) = tread(p), tread(p + .5); c, s, b = wave(p, 1, .20), wave(p, 1, -.06), -wave(p, 2, .13)
     arm = lambda c: HANG + (-.03, .015 + .035 * max(0, c) + .015 * c * c, .03 + .16 * c)
     return pose(root=(.020 * s, HIPS + BOB * b, 0), rot=(2, -7 * c, 2.5 * s), spine=(1, 3 * c, -1.5 * s), chest=(-1, 11 * c, -2.5 * s), head=(-1 - 1.2 * b, -6 * c, 1 * s), footL=fl, fpL=al, toeL=tl, footR=fr, fpR=ar, toeR=tr, handL=arm(-c), handR=arm(c), curlL=28, curlR=28, gut=(3 * b, 0, 0))
-def run(p):
-    zl, yl, al = B.step(p, .26, .36, .16); zr, yr, ar = B.step(p + .5, .26, .36, .16); c, b = wave(p, 1, .25), wave(p, 2, .1)
-    return pose(root=(0, -.085 + .02 * b, 0), rot=(13, 9 * c, 0), chest=(3, -18 * c, 0), head=(-12, 8 * c, 0), footL=(0, yl, zl), fpL=al, footR=(0, yr, zr), fpR=ar, handL=(.24, .02 - .08 * c, .20 - .20 * c), handR=(.24, .02 + .08 * c, .20 + .20 * c), elbowL=(.4, -.5, -1), elbowR=(.4, -.5, -1), curlL=75, curlR=75, gut=(10 * b, 0, 0), jaw=.55)
+JOG, AIR, BEAT, LOW, HOP = .277, .30, .535, -.080, .034  # the same for running: a foot is down for less than half the time, so he flies between steps
+def bound(p):  # one foot: lands flat, pushes off, the heel kicks up behind, the knee drives through
+    p %= 1; k = max(0, (p - AIR) / (1 - AIR)); a = keys(p, 0, -6, .06, 0, .15, 0, AIR, 44, AIR + .22, 78, AIR + .42, 34, .90, -8, 1, -6); r = np.radians(a) * (1 - ease(k * 2.5) if a > 0 else 1)
+    y, z = (-.075, .10) if a > 0 else (-.075, -.05); dy, dz = y - (y * np.cos(r) - z * np.sin(r)), z - (y * np.sin(r) + z * np.cos(r))
+    return (0, dy + keys(k, 0, 0, .36, .27, .68, .13, 1, 0), dz + (JOG * (1 - 2 * p / AIR) if k == 0 else JOG * (2 * ease(k) - 1))), a, -max(a, 0) * (1 - ease(k * 4))
+def run(p):  # leans in, elbows bent, arms against the legs, both feet off the ground between steps
+    (fl, al, tl), (fr, ar, tr) = bound(p), bound(p + .5); c, s, b = wave(p, 1, .28), wave(p, 1, .10), -np.cos(4 * np.pi * (p - .15))
+    arm = lambda c: np.array((.27, -.01, -.13)) + (.5 + .5 * c) * np.array((-.09, .17, .42))
+    return pose(root=(.010 * s, LOW + HOP * b, 0), rot=(9, -9 * c, 2 * s), spine=(2, 4 * c, -s), chest=(1, 15 * c, -s), head=(-9 - 1.5 * b, -10 * c, 0), footL=fl, fpL=al, toeL=tl, footR=fr, fpR=ar, toeR=tr, handL=arm(-c), handR=arm(c), elbowL=(.45, -.45, -1), elbowR=(.45, -.45, -1), curlL=80, curlR=80, gut=(5 * b, 0, 0), jaw=.45)
 def seat(k): return dict(root=(0, -.565 * k, -.10 * k), rot=(-8 * k, 0, 0), footL=(.05 * k, .015 * k, .36 * k), footR=(.05 * k, .015 * k, .36 * k), fpL=-22 * k, fpR=-22 * k)
 def sit(t):
     a = wave(t, .5); return pose(**seat(1), chest=(8, 0, 0), head=(2, 0, 3 * a), handL=(.20, -.05, .32), handR=(.20, -.05, .32), toeL=9 * a, toeR=-9 * a)
@@ -152,12 +185,24 @@ def glitch(t):  # the glasses freeze; percussive maintenance
 def tangle(t):  # versus the cable
     k = during(t, .3, 3.9, .25); a, b = wave(t, 1.7), wave(t, 2.3, .2); pop = during(t, 3.75, 4.3, .12); e = during(t, 4.3, 5.4, .2)
     return pose(root=(.03 * k * a, -.03 * k + .10 * pop, 0), rot=(0, 26 * k * a, 7 * k * b), chest=(7 * k * b, -20 * k * a, 0), head=(12 * k, 16 * k * b, -11 * k * a), handL=hand(k, (.13 + .05 * a, .04 + .06 * b, .23), pop, (.43, .26, .14), .0, HANG), handR=hand(k, (.13 - .05 * b, .10 + .06 * a, .22), pop, (.43, .26, .14), e, (.13, .60, -.02)), elbowL=OUT, elbowR=OUT, footL=(0, .09 * k * max(0, b), 0), footR=(0, .09 * k * max(0, -b), 0), jaw=.42 + .5 * k * abs(a) + .5 * pop, brow=.014 * k + .02 * pop, eye=.45 * k * (a > 0) + .3 * e, gut=(8 * b * k, 0, 8 * a * k), curlL=45, curlR=45)
-def chai(t):  # worth waiting for
+def coffee(t):  # worth waiting for
     k = during(t, .1, 4.5, .35); s = during(t, 1.2, 2.2, .3) + during(t, 3.0, 3.9, .3); ah = during(t, 2.25, 2.95, .2) + during(t, 3.95, 4.7, .2)
     return pose(root=(0, -.014, 0), rot=(0, 0, 1.5 * k), chest=(-2 * s, 0, 0), head=(-9 * s - 5 * ah, 4 * k, 6 * ah), handR=hand(k, (.17, .13, .29), s, (.10, .335, .265)), elbowR=(1, -.6, 0), curlR=22 + 35 * k, handL=hand(.8 * k, (.19, -.10, .12)), eye=1.0 * s + .75 * ah, brow=.014 * s + .010 * ah, jaw=.42 - .30 * s + .25 * ah)
 def cross(t):  # fists crossed on his chest, chin up
     k = during(t, .05, 3.7, .28); n = during(t, 1.6, 2.1, .18); s = wave(t, .5) * k
     return pose(root=(0, -.014, 0), rot=(-2 * k, 0, 0), chest=(-4 * k, 0, 0), head=(-5 * k + 12 * n, 0, 3 * s), handL=hand(k, (-.085, .150, .235)), handR=hand(k, (-.085, .125, .275)), elbowL=(1, -.75, .1), elbowR=(1, -.75, .1), curlL=22 + 125 * k, curlR=22 + 125 * k, footL=(.035 * k, 0, 0), footR=(.035 * k, 0, 0), jaw=.42 + .12 * k, brow=.010 * n, gut=(4 * s, 0, 0))
+def grip(o, world, side):  # the hand target that puts a hand there, whatever the body does
+    D, P = np.eye(3), J[0] + np.array(o["root"])
+    for b, k in enumerate(("rot", "spine", "chest")): P = P + D @ (J[b] - J[b - 1]) if b else P; D = D @ B.eul(*o.get(k, (0, 0, 0)))
+    t = D.T @ (np.array(world, float) * (side, 1, 1) - P) + J[2]; return t * (side, 1, 1)
+def ride(t):  # hops on, wheelie, off along the screen and back, hops off. For this clip belly = how much of the motorcycle is there, yaw = how far its front is up
+    on = keys(t, .12, 0, .75, 1, 7.15, 1, 7.75, 0); up = np.sin(np.pi * keys(t, .12, 0, .80, 1)) + np.sin(np.pi * keys(t, 7.1, 0, 7.8, 1)); there = keys(t, .28, 0, .55, 1, 7.35, 1, 7.60, 0)
+    go = during(t, 1.1, 6.9, .5); buzz = .004 * wave(t, 7) * during(t, .8, 7.0, .2); lift = 17 * keys(t, 1.25, 0, 1.60, 1, 2.1, .9, 2.6, 0) - 3.0 * keys(t, 6.3, 0, 6.6, 1, 6.95, 0); wind = wave(t, 3.1) * go; cheer = during(t, 3.6, 5.0, .3)
+    q = np.radians(-lift); turn = lambda p: REARHUB + np.array(((1, 0, 0), (0, np.cos(q), -np.sin(q)), (0, np.sin(q), np.cos(q)))) @ (np.array(p, float) - REARHUB)  # all of him tips with it
+    root = turn(J[0] + (0, -.150 + buzz, -.165)) - J[0]; root = root * on + np.array((0, .30 * up - .014 * (1 - on), 0)); air = min(1, max(0, 1.6 * up))
+    o = dict(root=tuple(root), rot=((-7 - lift) * on, 0, 0), spine=(5 * on, 0, 0), chest=(5 * on + 3 * go, 0, 1.5 * wind), head=((-1 + .6 * lift) * on + 1.2 * wind, 12 * cheer * wave(t, .6), 0))
+    foot = turn((.180, -.703, .165)) - J[21]; foot = foot * on + np.array((.05, .02, 0)) * up; hl, hr = grip(o, turn((.285, .055, .235)), 1), grip(o, turn((.285, .055, .235)), -1)
+    return pose(**o, air=air * (1 - on * (1 - up)), footL=foot, footR=foot, fpL=-14 * on - lift * on, fpR=-14 * on - lift * on, handL=hand(on, hl, cheer, (.40, .52 + .03 * wave(t, 2), .06)), handR=hand(on, hr), elbowL=(1, -.5, -.3), elbowR=(1, -.5, -.3), curlL=22 + 55 * on, curlR=22 + 55 * on, wristL=(-25 * on * (1 - cheer), 0, 0), wristR=(-25 * on, 0, 0), jaw=.42 + .35 * max(lift / 17, cheer), brow=.012 * lift / 17, belly=there, yaw=lift, gut=(9 * wind - 12 * go, 0, 0))
 def show(t):  # boss fight nobody else can see
     g = during(t, .1, 5.0, .25); j1 = during(t, .8, 1.1, .1); j2 = during(t, 1.25, 1.55, .1); u = during(t, 2.0, 2.5, .13); dk = during(t, 2.7, 3.3, .15); ch = during(t, 3.4, 4.6, .3); bl = during(t, 4.55, 5.6, .12); v = during(t, 6.0, 8.6, .3); b = wave(t, 2.5) * g * (1 - ch); tr = wave(t, 11) * ch; hop = abs(wave(t, .8)) * v
     gl, gr = (.12, .30, .24), (.13, .24, .20); fist = 60 * g * (1 - ch)
@@ -178,15 +223,16 @@ GAGS = dict(
     glitch=(glitch, 5, 0, 18, 1.2, .8, cues(HOLO, FRONT(-.30, .62, .30), .4) + cues(HOLO, FRONT(.36, .42, .30), .7) + cues(POW, (GLASSES, tuple(shrink((-.23, .64, .08)))), 1.62, 2.12, 2.65) + cues(GLINT, LENS, 3.3)),
     tangle=(tangle, 5.8, 0, 18, 1.1, .6, cues(CABLE, (2, (0, .03, .16)), .65) + cues(DROP, CROWN, 1.5, 2.2, 2.9, 3.4) + cues(DUST, CROWN, 3.8, 3.83)),
     cross=(cross, 4, 0, 20, 1.1, 1.1, cues(GLINT, LENS, 1.2, 2.3)),
-    chai=(chai, 5, 0, 24, 1.3, .8, cues(CHAI, HANDR, .35) + cues(HEART, CROWN, 2.4, 4.1)))
+    ride=(ride, 8, 0, 78, .25, 0, cues(DUST, FEET, .30, .34, .38, 7.40, 7.44, 7.48) + cues(DUST, (0, (0, -.80, -.80)), *every(1.2, 2.2, .07)) + cues(DUST, (0, (0, -.80, -.80)), 6.4, 6.5, 6.6) + cues(GLINT, LENS, 4.2)),
+    coffee=(coffee, 5, 0, 24, 1.3, .8, cues(COFFEE, HANDR, .35) + cues(HEART, CROWN, 2.4, 4.1)))
 
 # ---------------------------------------------------------------- bake
-PERSON = dict(traits=dict(B.OGRE["traits"], walk_speed=2 * STRIDE / (STANCE * PACE), run_speed=2 * .26 / (.36 * .42), head_height=1.45, head_radius=.31, click_radius=.85, breath_y=.12, breath_z=.13, eye1_x=shrink(EYE)[0], eye1_y=shrink(EYE)[1], eye2_x=-shrink(EYE)[0], eye2_y=shrink(EYE)[1], eye_rx=.035 * HEAD, eye_ry=.027 * HEAD, eye_z=shrink((0, 0, .165))[2], nose_z=9, nose_y=9, lid_r=.36, lid_g=.185, lid_b=.115, strand=.10, sheen=.5),
+PERSON = dict(traits=dict(B.OGRE["traits"], walk_speed=2 * STRIDE / (STANCE * PACE), run_speed=2 * JOG / (AIR * BEAT), head_height=1.45, head_radius=.31, click_radius=.85, breath_y=.12, breath_z=.13, eye1_x=shrink(EYE)[0], eye1_y=shrink(EYE)[1], eye2_x=-shrink(EYE)[0], eye2_y=shrink(EYE)[1], eye_rx=.035 * HEAD, eye_ry=.027 * HEAD, eye_z=shrink((0, 0, .165))[2], nose_z=9, nose_y=9, lid_r=.36, lid_g=.185, lid_b=.115, strand=.10, sheen=.5),
               wander=dict(walk=.34, run=.04, idle=.16, sit=.08, sleep=.05, cute=.33), tricks=dict(cute=1), postures={})
-COLOUR = dict(skin=(213, 158, 124), jacket=(36, 37, 45), collar=(36, 37, 45), cargo=(98, 93, 77), shoe=(34, 40, 60), hair=(30, 24, 24), beard=(36, 28, 27), teeth=(244, 240, 230), eye=(196, 192, 186), silver=(176, 180, 188), black=(26, 27, 31))
+COLOUR = dict(skin=(213, 158, 124), jacket=(36, 37, 45), collar=(36, 37, 45), cargo=(98, 93, 77), shoe=(34, 40, 60), hair=(30, 24, 24), beard=(36, 28, 27), paint=(146, 50, 34), chrome=(196, 199, 206), rubber=(34, 34, 37), leather=(58, 38, 28), engine=(52, 53, 58), fins=(120, 122, 128), frame=(30, 31, 35), lamp=(250, 240, 205), tail=(200, 30, 26), bag=(74, 48, 33), strap=(40, 27, 20), teeth=(244, 240, 230), eye=(196, 192, 186), silver=(176, 180, 188), black=(26, 27, 31))
 def cycles(nf=32):
     def cycle(fn, dur, speed): q, r, _ = zip(*(B.ogre_pose(fn(i / nf)) for i in range(nf))); return dur, speed, np.array(q), np.array(r)
-    return dict(walk=cycle(walk, PACE, PERSON["traits"]["walk_speed"]), run=cycle(run, .42, PERSON["traits"]["run_speed"]))
+    return dict(walk=cycle(walk, PACE, PERSON["traits"]["walk_speed"]), run=cycle(run, BEAT, PERSON["traits"]["run_speed"]))
 def main():
     body, glasses = parts(); Vs, Fs, Ns, ws, n = [], [], [], [], 0
     for ps, lo, hi, h, target in ((body, (-.68, -.90, -.30), (.68, .92, .32), .0085, 27500), (glasses, (-.26, .48, -.08), (.26, .70, .28), .0045, 7000)):
@@ -200,10 +246,14 @@ def main():
             for c in ("eye", "teeth"): on = near(c) & ((c == "eye") | (m < 2)); w[on] = 0; w[on, 5] = 1
         Vs.append(v); Fs.append(t + n); Ns.append(nrm); ws.append(w / w.sum(1, keepdims=True)); n += len(v)
     starts = [0, len(Vs[0]), n]
-    for v, t, nrm, w in (cable(), kada(1), kada(-1)): Vs.append(v); Fs.append(t + n); Ns.append(nrm); ws.append(w); n += len(v)
+    wires = (cable(), kada(1), kada(-1)); tag = [0.] * starts[1] + [1.] * (n - starts[1] + sum(len(v) for v, *_ in wires))
+    for v, t, nrm, w in wires: Vs.append(v); Fs.append(t + n); Ns.append(nrm); ws.append(w); n += len(v)
+    starts.append(n); bike, one = motorcycle(), wheel(); v, t, nrm = B.surface(lambda p: sculpt(bike, p, False), (-.36, -.84, -.88), (.36, .19, .82), .0080, 11000); vw, tw, nw = B.surface(lambda p: sculpt(one, p, False), (-.075, -.27, -.27), (.075, .27, .27), .0060, 3400)
+    for v, t, nrm, mark in ((v, t, nrm, -.5), (vw + FRONTHUB, tw, nw, -.75), (vw + REARHUB, tw, nw, -1.)): w = np.zeros((len(v), NB)); w[:, 0] = 1; Vs.append(v); Fs.append(t + n); Ns.append(nrm); ws.append(w); n += len(v); tag += [mark] * len(v); starts.append(n)
+    at = lambda hub: [(b, c, lambda p, f=f: f(p - hub), k) for b, c, f, k in one]
     V, F, N, w = map(np.concatenate, (Vs, Fs, Ns, ws)); S = 1536; vm, F2, uv = B.unwrap(V, F, S); first = vm[F2[:, 0]]
     col, done = np.zeros((S, S, 3), "u1"), np.zeros((S, S), bool)
-    for ps, sel in ((body, first < starts[1]), (glasses, (first >= starts[1]) & (first < starts[2])), (None, first >= starts[2])):
+    for ps, sel in ((body, first < starts[1]), (glasses, (first >= starts[1]) & (first < starts[2])), (None, (first >= starts[2]) & (first < starts[3])), (bike, (first >= starts[3]) & (first < starts[4])), (at(FRONTHUB), (first >= starts[4]) & (first < starts[5])), (at(REARHUB), first >= starts[5])):
         p, dst = B.texels(V[vm][F2[sel]], uv[F2[sel]] * S, S); x, y, z = p.T; ax = abs(x)
         if ps is None: c = np.where((ax > .4)[:, None], (196., 199, 205), (30., 31, 35))
         else:
@@ -224,10 +274,13 @@ def main():
             pants = kind == "cargo"; c[pants] *= (1 + .05 * np.sin(x * 420) * np.sin(y * 420) + .07 * np.sin(y * 60 + 9 * np.sin(x * 25 + z * 20)))[pants][:, None]; side = pants & (ax > .172)
             c[side & (abs(y + .388) < .0045)] = (58, 55, 45); c[side & (y > -.384) & (y < -.362)] = (108, 103, 86); c[side & (abs(y + .374) < .005) & (abs(z + .005) < .006)] = (40, 38, 32); c[pants & (y < -.756)] = (74, 70, 58)
             shoe = kind == "shoe"; c[shoe & (y < -.834)] = (236, 236, 232); c[shoe & (abs(y + .831) < .003)] = (18, 20, 30); c[shoe & (z > .03) & (z < .085) & (np.abs(np.sin(z * 170)) > .8) & (y > -.80) & (abs(ax - .118) < .025)] = (120, 128, 150)
+        if ps is bike:
+            tank = (kind == "paint"); c[tank & (abs(y + .335 - .16 * (z - .2)) < .010) & (z > -.02) & (z < .40)] = (232, 214, 176); c[(kind == "fins") & (np.sin((y + .35 * abs(z - .05)) * 300) > .1)] = (44, 45, 50)
+            c[(kind == "leather") & (abs(np.sin(z * 95)) < .10) & (y > -.45)] = (38, 25, 19); c[(kind == "strap") & (abs(y + .47) < .010)] = (190, 170, 110)
         col[dst[:, 0], dst[:, 1]] = c.clip(0, 255); done[dst[:, 0], dst[:, 1]] = True
     col, = B.spread(~done, col)
     top = [5, 6, 7, GLASSES, JAW, HAIR, BROW]; V = shrink(V, w[:, top].sum(1, keepdims=True)); K = J.copy(); K[top] = shrink(J[top])
-    B.write("yuvraj", PERSON, V[vm], N[vm], uv, F2, w[vm], K, cycles(), col, np.array([[[128, 128, 175]]], "u1"), PARENT, B.ogre_gags(GAGS), vm >= starts[1])
+    B.write("yuvraj", PERSON, V[vm], N[vm], uv, F2, w[vm], K, cycles(), col, np.array([[[128, 128, 175]]], "u1"), PARENT, B.ogre_gags(GAGS), np.array(tag)[vm])
 def motion():  # swap the clips in the finished file, keeping the model
     f = B.HERE / "pets" / "yuvraj.pet"; b = f.read_bytes(); b = b[:b.rindex(b"GAGS")] + B.ogre_gags(GAGS)
     t = np.array([PERSON["traits"].get(k, 0) for k in B.TRAITS], "<f4").tobytes(); b = b[:48] + t + b[48 + len(t):]
