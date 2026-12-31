@@ -1,6 +1,6 @@
 """Bakes pets/yuvraj.pet: a cartoon of one real person, made from a photo that is not included.
   uv run --with numpy --with scipy --with pillow --with meshoptimizer --with xatlas --with scikit-image yuvraj.py
-Add `motion` to refresh only the animations, which takes seconds. The walk and run cycles need the full bake."""
+Add `motion` to refresh only the animations, which takes seconds."""
 import numpy as np
 import bake as B
 from bake import ell, cap, ease, keys, during, wave, cues, every, HOLO, POW, GLINT, CHAI, CABLE, NOTE, HEART, DROP, DUST, ZED, STAR, NB
@@ -78,9 +78,16 @@ OUT, SIDE = (1, -.4, -.2), (.7, -.7, -.3)
 def pose(**o): o.setdefault("jaw", .42); o.setdefault("curlL", 22); o.setdefault("curlR", 22); return o  # smiling is the default
 def idle(t):
     s = wave(t, .25); return pose(root=(.010 * s, -.014 + .004 * wave(t, .5), 0), rot=(0, 0, -1.2 * s), chest=(1.2 * wave(t, .5), 0, 1.2 * s), head=(1.5 * wave(t, .5, .2), 0, 1.5 * s), handL=HANG + (0, 0, .012 * s), handR=HANG + (0, 0, -.012 * s))
-def walk(p):
-    zl, yl, al = B.step(p, .19, .60, .055); zr, yr, ar = B.step(p + .5, .19, .60, .055); c, b = wave(p, 1, .25), wave(p, 2, .1)
-    return pose(root=(.016 * wave(p, 1), -.045 + .010 * b, 0), rot=(1, 7 * c, -2.5 * wave(p, 1)), chest=(0, -13 * c, 2.5 * wave(p, 1)), head=(1.5 * b, 6 * c, 0), footL=(0, yl, zl), fpL=al, footR=(0, yr, zr), fpR=ar, handL=HANG + (-.02, .03, -.17 * c), handR=HANG + (-.02, .03, .17 * c), gut=(4 * b, 0, 0))
+STRIDE, STANCE, PACE, HIPS, BOB = .265, .62, 1.06, -.018, .016  # half a step, the part of the cycle a foot is down, seconds for two steps, how high the hips are and how much they rise and fall
+def tread(p):  # one foot: lands on the heel, rolls flat, pushes off with the toes, swings through. Offset and angles of foot and toes
+    p %= 1; k = max(0, (p - STANCE) / (1 - STANCE)); a = keys(p, 0, -20, .11, 0, .34, 0, STANCE, 36, .80, 14, .93, -20, 1, -20); r = np.radians(a)
+    y, z = (-.075, .10) if a > 0 else (-.075, -.05)  # turns about the ball of the foot or the heel, which stays where it is
+    dy, dz = y - (y * np.cos(r) - z * np.sin(r)), z - (y * np.sin(r) + z * np.cos(r))
+    return (0, dy + .035 * np.sin(np.pi * k), dz + (STRIDE * (1 - 2 * p / STANCE) if k == 0 else STRIDE * (2 * ease(k) - 1))), a, -max(a, 0) * (1 - ease(k * 3))
+def walk(p):  # hips and shoulders turn against each other, the weight goes over the standing leg
+    (fl, al, tl), (fr, ar, tr) = tread(p), tread(p + .5); c, s, b = wave(p, 1, .20), wave(p, 1, -.06), -wave(p, 2, .13)
+    arm = lambda c: HANG + (-.03, .015 + .035 * max(0, c) + .015 * c * c, .03 + .16 * c)
+    return pose(root=(.020 * s, HIPS + BOB * b, 0), rot=(2, -7 * c, 2.5 * s), spine=(1, 3 * c, -1.5 * s), chest=(-1, 11 * c, -2.5 * s), head=(-1 - 1.2 * b, -6 * c, 1 * s), footL=fl, fpL=al, toeL=tl, footR=fr, fpR=ar, toeR=tr, handL=arm(-c), handR=arm(c), curlL=28, curlR=28, gut=(3 * b, 0, 0))
 def run(p):
     zl, yl, al = B.step(p, .26, .36, .16); zr, yr, ar = B.step(p + .5, .26, .36, .16); c, b = wave(p, 1, .25), wave(p, 2, .1)
     return pose(root=(0, -.085 + .02 * b, 0), rot=(13, 9 * c, 0), chest=(3, -18 * c, 0), head=(-12, 8 * c, 0), footL=(0, yl, zl), fpL=al, footR=(0, yr, zr), fpR=ar, handL=(.24, .02 - .08 * c, .20 - .20 * c), handR=(.24, .02 + .08 * c, .20 + .20 * c), elbowL=(.4, -.5, -1), elbowR=(.4, -.5, -1), curlL=75, curlR=75, gut=(10 * b, 0, 0), jaw=.55)
@@ -94,10 +101,10 @@ def held(t):  # breaststroke, very serious about it
     return pose(root=(0, .06 + .03 * wave(p, 1), 0), rot=(52, 0, 4 * wave(p, 1, .2)), air=1, chest=(-8, 0, 0), head=(-34 + 8 * k, 0, 0), handL=a, handR=a, elbowL=(1, -.2, -.3), elbowR=(1, -.2, -.3), footL=(.03 + .12 * k, .17 * k, -.02 * k), footR=(.03 + .12 * k, .17 * k, -.02 * k), fpL=45, fpR=45, brow=.012, jaw=.25 + .6 * k, curlL=5, curlR=5, gut=(-8, 0, 0))
 def fall(t):
     a, b = 2 * np.pi * 2 * t, 2 * np.pi * 2 * t + np.pi; return pose(rot=(14, 0, 5 * wave(t, 2)), air=1, head=(-14, 0, 0), jaw=1.25, brow=.03, handL=(.42 + .04 * np.cos(a), .24 + .22 * np.sin(a), .04 + .20 * np.cos(a)), handR=(.42 + .04 * np.cos(b), .24 + .22 * np.sin(b), .04 + .20 * np.cos(b)), elbowL=OUT, elbowR=OUT, footL=(.03, .07, .13 * np.sin(a)), footR=(.03, .07, -.13 * np.sin(a)), fpL=25, fpR=25, hat=(0, .035, 0), gut=(-22, 0, 0), curlL=0, curlR=0)
-def land(t):  # superhero landing. ow. the knee.
-    k = keys(t, 0, 1, 1.5, 1, 2.3, 0); up = keys(t, .75, 0, 1.0, 1, 1.5, 1, 2.0, 0); w = during(t, 2.2, 4.3, .25); s = wave(t, 1.6) * w
-    return pose(root=(.03 * s, -.40 * k - .05 * w, -.02 * k), rot=(24 * k, 0, 3 * s), spine=(18 * k + 14 * w, 0, 0), chest=(10 * k, -16 * k, 0), head=(18 * k - 58 * up * k - 12 * w, 0, 5 * s), footL=(.05 * k, 0, .17 * k), footR=(.06 * k + .02 * w, .085 * k + .10 * max(0, s), -.26 * k + .03 * w), fpR=62 * k ** 2, fpL=0, handL=hand(k, (.26, -.19, .27)), handR=hand(k, (.40, .16, -.24), w, (.15, -.22, .26)), curlL=22 + 60 * k, curlR=22 + 60 * k, elbowL=(1, -.1, 0), elbowR=(1, .2, -.4),
-        eye=.9 * during(t, 2.2, 3.1, .15), jaw=.05 * k + .42 * (1 - k) + .75 * w, brow=-.008 * k + .02 * w, hat=(0, .03 * during(t, 0, .22, .08), 0), gut=(14 * wave(t, 4) * during(t, 0, .6, .1), 0, 0))
+def land(t):  # superhero landing, then up again as if it was nothing
+    k = keys(t, 0, 1, .75, 1, 1.55, 0); up = keys(t, .3, 0, .6, 1, .9, 1, 1.5, 0); n = during(t, 1.5, 2.3, .25)
+    return pose(root=(0, -.40 * k - .014 * (1 - k), -.02 * k), rot=(24 * k, 0, 0), spine=(18 * k, 0, 0), chest=(10 * k - 3 * n, -16 * k, 0), head=(18 * k - 58 * up * k - 4 * n, 0, 0), footL=(.05 * k, 0, .17 * k), footR=(.06 * k, .085 * k, -.26 * k), fpR=62 * k ** 2, fpL=0, handL=hand(k, (.26, -.19, .27)), handR=hand(k, (.40, .16, -.24)), curlL=22 + 60 * k, curlR=22 + 60 * k, elbowL=(1, -.1, 0), elbowR=(1, .2, -.4),
+        jaw=.05 * k + .42 * (1 - k) + .12 * n, brow=-.008 * k + .008 * n, hat=(0, .03 * during(t, 0, .22, .08), 0), gut=(14 * wave(t, 4) * during(t, 0, .6, .1), 0, 0))
 def pet(t):  # fixes the hair, then thumbs up
     h = during(t, .1, 1.7, .3); u = during(t, 1.55, 3, .28); sw = keys(t, .4, 0, .85, 1, .95, 0, 1.4, 1)
     return pose(root=(0, -.014, 0), rot=(0, 0, 2 * h), chest=(0, -8 * u, 0), head=(5 * h - 2 * u, 14 * h, 9 * h - 7 * u), handR=hand(h, (.13, .62 + .03 * np.sin(np.pi * sw), .20 - .20 * sw)), elbowR=(1, .1, .1), handL=hand(u, (.22, .20, .35)), elbowL=(.8, -1, 0), curlL=22 + 65 * u, wristL=(0, 0, 70 * u), gut=(-10 * h * np.sin(np.pi * sw), 0, 6 * h * sw), jaw=.42 + .3 * u, eye=.55 * h * (t < 1.6), brow=.010 * u)
@@ -140,7 +147,7 @@ def show(t):  # boss fight nobody else can see
 CROWN, LENS, FRONT, HANDR, FEET = (5, (0, .90, .02)), (GLASSES, (.13, .655, .235)), lambda x, y, z=.52: (2, (x, y, z)), (17, (-.555, -.21, .06)), (0, (0, -.84, .05))
 GAGS = dict(
     idle=(idle, 4, 1, 26, 0, 0, []), sit=(sit, 4, 1, 34, 0, 0, []), sleep=(sleep, 5, 1, 34, 0, 0, cues(ZED, CROWN, .6, 1.5, 2.4, 3.3)), held=(held, 1.6, 1, 58, 0, 0, cues(DROP, CROWN, .5, .6)), fall=(fall, 1, 1, 34, 0, 0, []),
-    land=(land, 4.6, 0, 44, 0, 0, cues(DUST, (0, (0, -.42, .05)), *every(.02, .16, .02)) + cues(GLINT, LENS, 1.0) + cues(DROP, CROWN, 2.5, 2.9, 3.3) + cues(STAR, (24, (-.10, -.60, .02)), 2.4, 2.7, 3.0)),
+    land=(land, 2.4, 0, 44, 0, 0, cues(DUST, (0, (0, -.42, .05)), *every(.02, .16, .02)) + cues(GLINT, LENS, .7)),
     pet=(pet, 3.2, 0, 18, 0, 0, cues(GLINT, LENS, 1.9) + cues(HEART, CROWN, 2.0, 2.4)), wake=(wake, 3, 0, 24, 0, 0, cues(DROP, CROWN, .1, .15, .2)),
     show=(show, 9, 0, 44, .3, 0, cues(HOLO, FRONT(.42, .50, .30), .2) + cues(POW, FRONT(0, .26, .66), .95, 1.4) + cues(POW, FRONT(-.05, .72, .40), 2.2) + cues(GLINT, (17, (-.55, -.24, .03)), 3.6, 3.9, 4.2) + cues(POW, FRONT(0, .20, .62), 4.7, 4.85, 5.0, 5.15) + cues(DUST, FEET, 4.6, 4.65, 4.7) + cues(STAR, CROWN, *every(6.1, 7.6, .25)) + cues(NOTE, CROWN, 6.4, 6.9, 7.4) + cues(GLINT, LENS, 7.9)),
     swipe=(swipe, 5.8, 0, 28, 1.2, 1.2, cues(HOLO, FRONT(-.34, .30, .42), .5, 2.1) + cues(HOLO, FRONT(.34, .34, .42), 1.0, 2.6) + cues(HOLO, FRONT(0, .22, .52), 3.5) + cues(HOLO, FRONT(-.40, .10, .40), 4.0) + cues(HOLO, FRONT(.40, .12, .40), 4.1) + cues(GLINT, LENS, 5.0)),
@@ -152,9 +159,12 @@ GAGS = dict(
     chai=(chai, 5, 0, 24, 1.3, .8, cues(CHAI, HANDR, .35) + cues(HEART, CROWN, 2.4, 4.1)))
 
 # ---------------------------------------------------------------- bake
-PERSON = dict(traits=dict(B.OGRE["traits"], walk_speed=2 * .19 / (.6 * .95), run_speed=2 * .26 / (.36 * .42), head_height=1.45, head_radius=.31, click_radius=.85, breath_y=.12, breath_z=.13, eye1_x=EYE[0], eye1_y=EYE[1], eye2_x=-EYE[0], eye2_y=EYE[1], eye_rx=.040, eye_ry=.034, eye_z=.165, nose_z=9, nose_y=9, lid_r=.28, lid_g=.135, lid_b=.075, strand=.10, sheen=.5),
+PERSON = dict(traits=dict(B.OGRE["traits"], walk_speed=2 * STRIDE / (STANCE * PACE), run_speed=2 * .26 / (.36 * .42), head_height=1.45, head_radius=.31, click_radius=.85, breath_y=.12, breath_z=.13, eye1_x=EYE[0], eye1_y=EYE[1], eye2_x=-EYE[0], eye2_y=EYE[1], eye_rx=.040, eye_ry=.034, eye_z=.165, nose_z=9, nose_y=9, lid_r=.28, lid_g=.135, lid_b=.075, strand=.10, sheen=.5),
               wander=dict(walk=.34, run=.04, idle=.16, sit=.08, sleep=.05, cute=.33), tricks=dict(cute=1), postures={})
 COLOUR = dict(skin=(196, 138, 102), jacket=(44, 46, 56), jeans=(52, 66, 98), shoe=(226, 226, 222), hair=(30, 24, 24), beard=(36, 28, 27), teeth=(244, 240, 230), eye=(196, 192, 186), silver=(176, 180, 188), black=(26, 27, 31))
+def cycles(nf=32):
+    def cycle(fn, dur, speed): q, r, _ = zip(*(B.ogre_pose(fn(i / nf)) for i in range(nf))); return dur, speed, np.array(q), np.array(r)
+    return dict(walk=cycle(walk, PACE, PERSON["traits"]["walk_speed"]), run=cycle(run, .42, PERSON["traits"]["run_speed"]))
 def main():
     body, glasses = parts(); Vs, Fs, Ns, ws, n = [], [], [], [], 0
     for ps, lo, hi, h, target in ((body, (-.68, -.90, -.30), (.68, .92, .32), .0085, 27500), (glasses, (-.26, .48, -.08), (.26, .70, .28), .0045, 7000)):
@@ -192,9 +202,13 @@ def main():
             shoe = kind == "shoe"; c[shoe & (y < -.842)] = (150, 152, 156); c[shoe & (abs(y + .838) < .004)] = (60, 62, 70); c[shoe & (abs(z - .035 - .5 * (y + .82)) < .010) & (y > -.834) & (ax > .15)] = (54, 116, 196); c[shoe & (z > .03) & (z < .085) & (np.abs(np.sin(z * 170)) > .8) & (y > -.80) & (abs(ax - .118) < .025)] = (90, 92, 100)
         col[dst[:, 0], dst[:, 1]] = c.clip(0, 255); done[dst[:, 0], dst[:, 1]] = True
     col, = B.spread(~done, col)
-    def cycle(fn, dur, speed, nf=32): q, r, _ = zip(*(B.ogre_pose(fn(i / nf)) for i in range(nf))); return dur, speed, np.array(q), np.array(r)
-    clips = dict(walk=cycle(walk, .95, 2 * .19 / (.6 * .95)), run=cycle(run, .42, 2 * .26 / (.36 * .42)))
-    B.write("yuvraj", PERSON, V[vm], N[vm], uv, F2, w[vm], J, clips, col, np.array([[[128, 128, 175]]], "u1"), PARENT, B.ogre_gags(GAGS))
+    B.write("yuvraj", PERSON, V[vm], N[vm], uv, F2, w[vm], J, cycles(), col, np.array([[[128, 128, 175]]], "u1"), PARENT, B.ogre_gags(GAGS))
 def motion():  # swap the clips in the finished file, keeping the model
-    f = B.HERE / "pets" / "yuvraj.pet"; b = f.read_bytes(); b = b[:b.rindex(b"GAGS")] + B.ogre_gags(GAGS); f.write_bytes(b[:8] + len(b).to_bytes(4, "little") + b[12:])
+    f = B.HERE / "pets" / "yuvraj.pet"; b = f.read_bytes(); b = b[:b.rindex(b"GAGS")] + B.ogre_gags(GAGS)
+    t = np.array([PERSON["traits"].get(k, 0) for k in B.TRAITS], "<f4").tobytes(); b = b[:48] + t + b[48 + len(t):]
+    at = 48 + 4 * (len(B.TRAITS) + 2 * len(B.STATES) + len(B.POSTURES) * len(B.NUMBERS)) + 16 * NB
+    for c in B.CLIPS[:2]:
+        dur, speed, q, r = cycles()[c]; new = B.struct.pack("<i2f", len(q), dur, speed) + q.astype("<f4").tobytes() + r.astype("<f4").tobytes(); assert b[at:at + 4] == new[:4]
+        b = b[:at] + new + b[at + len(new):]; at += len(new)
+    f.write_bytes(b[:8] + len(b).to_bytes(4, "little") + b[12:])
 if __name__ == "__main__": motion() if "motion" in B.sys.argv else main()
