@@ -1228,6 +1228,7 @@ static void soak(const char *name) {
             }
             if (d.st == HELD) { d.perch = 0; carry(d.x + frand(-30, 30), d.y - frand(-6, 9), dt); if (e > 5900) { go(IDLE, 2); d.vx = frand(-8, 8) * S; d.vy = frand(-6, 6) * S; } }
             if (e < 60) curx = frand(-100, 3400);
+            if (e > 70 && d.perch && d.st == IDLE && !strstr(heard, "hop down")) curx = -100, d.hello = 1, d.nudge = 0, think();  // called from down there: not left to chance
             held |= d.st == HELD;
         }
         Frame f = update(dt); seen[d.st]++; bounds(&lo, &hi); if (d.perch) lo = d.lx - .1f * S, hi = d.lx + d.lw + .1f * S;
